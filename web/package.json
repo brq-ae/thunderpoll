@@ -1,0 +1,21 @@
+{
+  "name": "thunderpoll-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "svelte-check --fail-on-warnings --tsconfig ./tsconfig.json",
+    "build": "vite build",
+    "size": "node scripts/size.mjs",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@types/node": "26.6.12",
+    "svelte": "5.62.0",
+    "svelte-check": "4.8.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
+  }
+}

@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f8fafc, #1a102e);
+  --ink: light-dark(#1a102e, #f8f5fc);
+  --dim: light-dark(#5b5270, #c9bedd);
+  --link: light-dark(#6b21a8, #f472b6);
+  --grad: linear-gradient(90deg, #6b21a8, #e62e8a, #f472b6);
+  font: 100%/1.5 system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: var(--link);
+}
+
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}

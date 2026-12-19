@@ -1,0 +1,11 @@
+services:
+  app:
+    build: .
+    image: thunderpoll:dev
+    restart: unless-stopped
+    ports: ["12103:12103"]
+    environment:
+      DOMAIN: quiz.example.com # the only line to change
+      BEHIND_PROXY: "true"
+    volumes: ["./data:/data"]
+    security_opt: ["no-new-privileges:true"]
