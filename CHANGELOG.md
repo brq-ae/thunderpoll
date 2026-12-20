@@ -2,7 +2,7 @@
 
 Every release is listed here, newest first.
 
-## v0.1.0 "First Live Poll" (not tagged yet)
+## v0.1.0 "First Live Poll", 2026-12-20
 
 - Join by QR code or six-digit number, with nothing to install.
 - Run a trial event: start a question, show or hide the results, undo a start, add questions.
