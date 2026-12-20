@@ -19,7 +19,12 @@ import (
 //go:embed migrations/*.sql
 var embedded embed.FS
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db    *sql.DB
+	votes chan voteJob
+	quit  chan struct{}
+	done  chan struct{}
+}
 
 func Open(ctx context.Context, dir string) (*Store, error) {
 	migrations, err := fs.Sub(embedded, "migrations")
@@ -44,14 +49,20 @@ func open(ctx context.Context, dir string, migrations fs.FS) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, votes: make(chan voteJob, 500), quit: make(chan struct{}), done: make(chan struct{})}
 	if err := s.migrate(ctx, dir, migrations); err != nil {
 		return nil, errors.Join(fmt.Errorf("opening the database: %w", err), db.Close())
 	}
+	go s.saveVotes()
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+// Close waits for votes being written. Call it once, after the server stops.
+func (s *Store) Close() error {
+	close(s.quit)
+	<-s.done
+	return s.db.Close()
+}
 
 func (s *Store) Ping(ctx context.Context) error {
 	var one int

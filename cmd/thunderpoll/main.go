@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"thunderpoll/internal/config"
+	"thunderpoll/internal/live"
 	"thunderpoll/internal/server"
 	"thunderpoll/internal/store"
 	"thunderpoll/web"
@@ -58,7 +59,12 @@ func run(args []string) error {
 	}
 	defer st.Close()
 
-	handler, err := server.New(cfg, st, web.Dist())
+	hostCode := "DEVE-LOPM-ENT2" // DEV only listens on this machine
+	if !cfg.Dev {
+		hostCode = server.NewHostCode()
+	}
+	stopping := make(chan struct{})
+	handler, err := server.New(cfg, st, live.NewManager(st), hostCode, web.Dist(), stopping)
 	if err != nil {
 		return err
 	}
@@ -68,9 +74,11 @@ func run(args []string) error {
 	}
 	// No WriteTimeout: live updates keep a response open for the whole event.
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv.RegisterOnShutdown(func() { close(stopping) })
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	slog.Info("Thunderpoll is running", "version", version, "address", cfg.URL(), "listening", ln.Addr().String())
+	slog.Info("To run the event, open the host page and enter this code", "page", cfg.URL()+"/host", "code", hostCode)
 
 	select {
 	case err := <-failed:

@@ -1,0 +1,6 @@
+/* Everything on the big screen grows with the screen. */
+:root {
+  color-scheme: light;
+  font-family: 'Cairo Variable', system-ui, sans-serif;
+  font-size: min(1.5vw, 2.667vh);
+}

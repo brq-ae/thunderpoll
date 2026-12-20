@@ -1,0 +1,201 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { t } from './i18n';
+  import { follow, type State } from './lib/live';
+  import Results from './lib/Results.svelte';
+
+  let { id, site, state: first }: { id: number; site: string; state: State } = $props();
+
+  // svelte-ignore state_referenced_locally
+  let s = $state.raw(first);
+  let full = $state(false);
+  let middle = $state<HTMLElement>();
+  const address = $derived(`${site.replace(/^https?:\/\//, '')}/${s.code}`);
+
+  // Shrinks the answers until they fit, so long ones never cover anything.
+  function fit() {
+    const inner = middle?.firstElementChild as HTMLElement | null | undefined;
+    if (!middle || !inner) return;
+    for (let size = 2; size >= 0.6; size -= 0.1) {
+      inner.style.fontSize = `${size}rem`;
+      if (inner.offsetHeight <= middle.clientHeight) break;
+    }
+  }
+  $effect(() => {
+    void s.poll?.id;
+    void !s.results;
+    void s.phase;
+    fit();
+  });
+
+  onMount(() => {
+    document.fonts.ready.then(fit);
+    // Keeps the projector awake where the browser allows it.
+    const stayOn = () => document.visibilityState === 'visible' && navigator.wakeLock?.request('screen').catch(() => {});
+    stayOn();
+    document.addEventListener('visibilitychange', stayOn);
+    const stop = follow(`/screen/events/${id}`, { state: (next) => (s = next) });
+    return () => {
+      document.removeEventListener('visibilitychange', stayOn);
+      stop();
+    };
+  });
+</script>
+
+<svelte:head><title>{s.title}</title></svelte:head>
+<svelte:window onresize={fit} />
+<svelte:document onfullscreenchange={() => (full = !!document.fullscreenElement)} />
+
+<main class={{ dark: !s.poll }}>
+  {#if !s.poll}
+    <div class="join">
+      <div>
+        <h1 dir="auto">{s.title}</h1>
+        <p>{t('scan')}</p>
+        <p class="address" dir="ltr">{address}</p>
+        <p class="soft"><strong>{s.people}</strong> {t('peopleIn')}</p>
+      </div>
+      <img src="/host/events/{id}/qr.svg" alt={address} />
+    </div>
+  {:else}
+    <h1 dir="auto" class={{ long: s.poll.question.length > 80 }}>{s.poll.question}</h1>
+    <div class="middle" bind:this={middle}>
+      {#if s.results}
+        <div class="results"><Results options={s.poll.options} results={s.results} colourful /></div>
+      {:else}
+        <ul>
+          {#each s.poll.options as o, i (o.id)}
+            <li class="c{i}"><b aria-hidden="true">{o.letter}</b><span dir="auto">{o.label}</span></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if s.phase !== 'shown'}
+        <p class="count"><strong>{s.answered}</strong>{t('answered')}</p>
+      {/if}
+    </div>
+  {/if}
+  <footer>
+    {#if s.poll}<span dir="ltr">{address}</span>{:else}<span>{t('poweredBy')} Brq.ae</span>{/if}
+    {#if !full}<button onclick={() => document.documentElement.requestFullscreen()}>{t('fullScreen')}</button>{/if}
+  </footer>
+</main>
+
+<style>
+  main {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    gap: 1.25rem;
+    padding: 2rem 4rem 1rem;
+    border-block-start: 0.5rem solid;
+    border-image: var(--grad) 1;
+    font-size: 2rem;
+    overflow: hidden;
+  }
+  .dark {
+    background: #1a102e;
+    color: #fff;
+  }
+  h1 {
+    margin: 0;
+    font-size: 3rem;
+    line-height: 1.2;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .long {
+    font-size: 2rem;
+  }
+  p {
+    margin: 0;
+  }
+  .join {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3rem;
+  }
+  .address {
+    margin-block: 0.5rem 1.5rem;
+    text-align: start;
+    font-size: 3rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  :global([dir='rtl']) .address {
+    text-align: end;
+  }
+  .soft,
+  .dark footer {
+    color: #c9bedd;
+  }
+  img {
+    flex: none;
+    width: 22rem;
+    height: 22rem;
+    border-radius: 1rem;
+  }
+  .middle {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 3rem;
+    min-height: 0;
+  }
+  .results,
+  ul {
+    flex: 1;
+  }
+  ul {
+    display: grid;
+    gap: 0.6em;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+  li span {
+    overflow-wrap: anywhere;
+  }
+  b {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 1.7em;
+    height: 1.7em;
+    border-radius: 0.4em;
+    background: var(--c);
+    color: #fff;
+  }
+  .count {
+    flex: none;
+    min-width: 12rem;
+    text-align: center;
+  }
+  .count strong {
+    display: block;
+    color: #d6247d;
+    font-size: 8rem;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 2.5rem;
+    font-size: 1.25rem;
+    color: var(--dim);
+  }
+  button {
+    min-height: 0;
+    font-size: max(1rem, 12px);
+    background: #f1ecf7;
+    color: #1a102e;
+  }
+</style>

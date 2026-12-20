@@ -4,6 +4,13 @@
   --ink: light-dark(#1a102e, #f8f5fc);
   --dim: light-dark(#5b5270, #c9bedd);
   --link: light-dark(#6b21a8, #f472b6);
+  --card: light-dark(#fff, #2d1b4e);
+  --soft: light-dark(#f1ecf7, #3b2763);
+  --line: light-dark(#85779c, #9a86bd);
+  --acc: light-dark(#d6247d, #f472b6);
+  --on: light-dark(#fff, #1a102e);
+  --ok: light-dark(#18703c, #5fd08a);
+  --no: light-dark(#b3261e, #ff9a90);
   --grad: linear-gradient(90deg, #6b21a8, #e62e8a, #f472b6);
   font: 100%/1.5 system-ui, sans-serif;
   background: var(--bg);
@@ -29,3 +36,67 @@ a {
   outline-offset: 2px;
   border-radius: 0.25rem;
 }
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--soft);
+  font-weight: 600;
+}
+
+button.main {
+  width: 100%;
+  min-height: 3.75rem;
+  border-radius: 2rem;
+  background: var(--acc);
+  color: var(--on);
+  font-size: 1.25rem;
+}
+
+button[aria-disabled='true'] {
+  background: var(--soft);
+  color: var(--dim);
+  cursor: default;
+}
+
+input:not([type='checkbox']) {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.quiet {
+  color: var(--dim);
+}
+
+.problem {
+  color: var(--no);
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.c0 { --c: #1f5fbf; }
+.c1 { --c: #a84300; }
+.c2 { --c: #00706b; }
+.c3 { --c: #6b21a8; }
+.c4 { --c: #9d174d; }
+.c5 { --c: #4b5563; }

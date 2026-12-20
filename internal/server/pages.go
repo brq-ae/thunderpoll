@@ -1,0 +1,126 @@
+package server
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"strings"
+	"time"
+
+	"thunderpoll/internal/live"
+	"thunderpoll/internal/store"
+)
+
+// firstQuestion lets people answer before the page's code has loaded. It uses
+// the same classes as Phone.svelte, so nothing jumps when that takes over.
+var firstQuestion = template.Must(template.New("").Parse(
+	`<main class="phone"><p class="event" dir="auto">{{.Title}}</p><h1 dir="auto">{{.Poll.Question}}</h1>` +
+		`<form class="options" method="post" action="/p/{{.Code}}/vote"><input type="hidden" name="poll" value="{{.Poll.ID}}">` +
+		`{{range $i, $o := .Poll.Options}}<button class="option c{{$i}}" name="option" value="{{$o.ID}}" aria-pressed="{{eq $o.ID $.Choice}}">` +
+		`<b aria-hidden="true">{{$o.Letter}}</b><span dir="auto">{{$o.Label}}</span></button>{{end}}</form></main>`))
+
+const bootMark = "<!--boot-->"
+
+// serve sends a page in the visitor's language with its first data inside.
+// boot must be JSON from encoding/json, which keeps "<" out of the page.
+func (a *app) serve(w http.ResponseWriter, r *http.Request, status int, name, lang, first, boot string) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Add("Vary", "Accept-Language")
+	h.Add("Vary", "Cookie")
+	if l := r.URL.Query().Get("lang"); r.Method == http.MethodGet && (l == "en" || l == "ar") {
+		http.SetCookie(w, a.cookie("lang", l, 365*24*time.Hour))
+		http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+		return
+	}
+	page := a.pages[name]
+	if lang == "ar" {
+		page = bytes.Replace(page, []byte(htmlTag), []byte(`<html lang="ar" dir="rtl">`), 1)
+	}
+	body := `<div id="first">` + first + `</div><script type="application/json" id="boot">` + boot + `</script>`
+	page = bytes.Replace(page, []byte(bootMark), []byte(body), 1)
+	pack("text/html; charset=utf-8", page).send(w, r, status)
+}
+
+func (a *app) homePage(w http.ResponseWriter, r *http.Request) {
+	if code := strings.TrimSpace(r.URL.Query().Get("code")); code != "" {
+		if !joinCode(code) {
+			a.serve(w, r, http.StatusNotFound, "home", a.language(r), "", `{"missing":true}`)
+			return
+		}
+		http.Redirect(w, r, "/"+code, http.StatusSeeOther)
+		return
+	}
+	a.serve(w, r, http.StatusOK, "home", a.language(r), "", `{}`)
+}
+
+func joinCode(s string) bool {
+	return len(s) == 6 && strings.Trim(s, "0123456789") == ""
+}
+
+func (a *app) phonePage(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("code")
+	e, err := a.live.ByCode(r.Context(), code)
+	if errors.Is(err, store.ErrNotFound) {
+		a.serve(w, r, http.StatusNotFound, "home", a.language(r), "", fmt.Sprintf(`{"missing":%t}`, joinCode(code)))
+		return
+	} else if err != nil {
+		fail(w, err)
+		return
+	}
+	who := a.participant(w, r, e)
+	option, seq, err := a.st.Choice(r.Context(), e.Current(), who)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	var first bytes.Buffer
+	if s, open := e.Open(); open {
+		s.Code = code
+		if err := firstQuestion.Execute(&first, struct {
+			live.State
+			Choice int64
+		}{s, option}); err != nil {
+			fail(w, err)
+			return
+		}
+	}
+	boot := fmt.Sprintf(`{"code":%q,"state":%s,"you":{"poll":%d,"option":%d,"seq":%d}}`, e.Code(), e.State(live.Phone), e.Current(), option, seq)
+	a.serve(w, r, http.StatusOK, "phone", a.language(r), first.String(), boot)
+}
+
+func (a *app) hostPage(w http.ResponseWriter, r *http.Request) {
+	a.privatePage(w, r, "host", live.Host)
+}
+
+func (a *app) screenPage(w http.ResponseWriter, r *http.Request) {
+	a.privatePage(w, r, "screen", live.Screen)
+}
+
+func (a *app) privatePage(w http.ResponseWriter, r *http.Request, name string, role live.Role) {
+	ok, err := a.signedIn(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if !ok {
+		if name != "host" {
+			http.Redirect(w, r, "/host", http.StatusSeeOther)
+			return
+		}
+		a.serve(w, r, http.StatusOK, "host", a.language(r), "", `{}`)
+		return
+	}
+	e, err := a.latest(r.Context(), a.language(r))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	lang := a.language(r)
+	if name == "screen" {
+		lang = e.Lang() // the room reads it, so it follows the event
+	}
+	a.serve(w, r, http.StatusOK, name, lang, "", fmt.Sprintf(`{"id":%d,"site":%q,"state":%s}`, e.ID(), a.cfg.URL(), e.State(role)))
+}

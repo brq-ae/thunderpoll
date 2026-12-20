@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"thunderpoll/internal/config"
+	"thunderpoll/internal/live"
+	"thunderpoll/internal/store"
 )
-
-type Pinger interface{ Ping(context.Context) error }
 
 type asset struct {
 	kind      string
@@ -28,28 +28,39 @@ type asset struct {
 }
 
 type app struct {
-	cfg    config.Config
-	db     Pinger
-	assets map[string]asset
-	pages  map[string]asset
+	cfg      config.Config
+	st       *store.Store
+	live     *live.Manager
+	hostCode string
+	stopping <-chan struct{} // closed when live channels must end
+	assets   map[string]asset
+	pages    map[string][]byte
 }
 
 const htmlTag = `<html lang="en" dir="ltr">`
 
-func New(cfg config.Config, db Pinger, dist fs.FS) (http.Handler, error) {
-	a := &app{cfg: cfg, db: db, assets: map[string]asset{}, pages: map[string]asset{}}
-	index, err := fs.ReadFile(dist, "index.html")
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New("the screens are missing from this build; run scripts/build.sh")
-	} else if err != nil {
+// New builds the whole site. Live channels end when stopping is closed.
+func New(cfg config.Config, st *store.Store, events *live.Manager, hostCode string, dist fs.FS, stopping <-chan struct{}) (http.Handler, error) {
+	// Go does not know fonts by itself, and the container has no list of types.
+	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
 		return nil, err
 	}
-	if bytes.Count(index, []byte(htmlTag)) != 1 {
-		return nil, errors.New("index.html has no replaceable language tag")
+	a := &app{cfg: cfg, st: st, live: events, hostCode: hostCode, stopping: stopping, assets: map[string]asset{}, pages: map[string][]byte{}}
+	for _, name := range []string{"home", "phone", "host", "screen"} {
+		page, err := fs.ReadFile(dist, name+".html")
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errors.New("the screens are missing from this build; run scripts/build.sh")
+		} else if err != nil {
+			return nil, err
+		}
+		for _, part := range []string{htmlTag, bootMark} {
+			if bytes.Count(page, []byte(part)) != 1 {
+				return nil, fmt.Errorf("%s.html must contain %s once", name, part)
+			}
+		}
+		a.pages[name] = page
 	}
-	a.pages["en"] = pack("text/html; charset=utf-8", index)
-	a.pages["ar"] = pack("text/html; charset=utf-8", bytes.Replace(index, []byte(htmlTag), []byte(`<html lang="ar" dir="rtl">`), 1))
-	err = fs.WalkDir(dist, "assets", func(name string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(dist, "assets", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -68,11 +79,24 @@ func New(cfg config.Config, db Pinger, dist fs.FS) (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", a.page)
+	mux.HandleFunc("GET /{$}", a.homePage)
+	mux.HandleFunc("GET /{code}", a.phonePage)
+	mux.HandleFunc("GET /p/{code}/live", a.phone(a.phoneLive))
+	mux.HandleFunc("GET /p/{code}/state", a.phone(a.phoneState))
+	mux.HandleFunc("POST /p/{code}/vote", a.phone(a.vote))
+	mux.HandleFunc("GET /host", a.hostPage)
+	mux.HandleFunc("GET /screen", a.screenPage)
+	mux.HandleFunc("POST /host/enter", a.enter)
+	mux.HandleFunc("GET /host/events/{id}/live", a.host(a.hostLive))
+	mux.HandleFunc("GET /host/events/{id}/state", a.host(a.hostState))
+	mux.HandleFunc("POST /host/events/{id}/do", a.host(a.act))
+	mux.HandleFunc("GET /host/events/{id}/qr.svg", a.host(a.qrCode))
+	mux.HandleFunc("GET /screen/events/{id}/live", a.host(a.screenLive))
+	mux.HandleFunc("GET /screen/events/{id}/state", a.host(a.screenState))
 	mux.HandleFunc("GET /assets/", a.asset)
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", a.health)
-	root.Handle("/", a.onlyThroughProxy(mux))
+	root.Handle("/", a.onlyThroughProxy(http.NewCrossOriginProtection().Handler(mux)))
 	return headers(root), nil
 }
 
@@ -88,7 +112,7 @@ func pack(kind string, raw []byte) asset {
 	return p
 }
 
-func (p asset) send(w http.ResponseWriter, r *http.Request) {
+func (p asset) send(w http.ResponseWriter, r *http.Request, status int) {
 	body := p.raw
 	w.Header().Set("Content-Type", p.kind)
 	w.Header().Add("Vary", "Accept-Encoding")
@@ -97,6 +121,7 @@ func (p asset) send(w http.ResponseWriter, r *http.Request) {
 		body = p.gzip
 	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
 	w.Write(body)
 }
 
@@ -113,7 +138,7 @@ func (a *app) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	w.Header().Set("Cache-Control", "no-store")
-	if err := a.db.Ping(ctx); err != nil {
+	if err := a.st.Ping(ctx); err != nil {
 		slog.Error("Database check failed", "error", err)
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return
@@ -129,30 +154,18 @@ func (a *app) asset(w http.ResponseWriter, r *http.Request) {
 	}
 	// File names change whenever their contents do, so they can be kept for good.
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	f.send(w, r)
-}
-
-func (a *app) page(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-cache")
-	if l := r.URL.Query().Get("lang"); a.pages[l].raw != nil {
-		http.SetCookie(w, &http.Cookie{Name: "lang", Value: l, Path: "/", MaxAge: 31536000, HttpOnly: true, Secure: !a.cfg.Dev, SameSite: http.SameSiteLaxMode})
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
-	w.Header().Add("Vary", "Accept-Language")
-	w.Header().Add("Vary", "Cookie")
-	a.pages[a.language(r)].send(w, r)
+	f.send(w, r, http.StatusOK)
 }
 
 func (a *app) language(r *http.Request) string {
-	if c, err := r.Cookie("lang"); err == nil && a.pages[c.Value].raw != nil {
+	if c, err := r.Cookie("lang"); err == nil && (c.Value == "en" || c.Value == "ar") {
 		return c.Value
 	}
 	best, bestQ := "en", 0.0
 	for part := range strings.SplitSeq(r.Header.Get("Accept-Language"), ",") {
 		tag, q := weighted(part)
 		base, _, _ := strings.Cut(tag, "-")
-		if a.pages[base].raw != nil && q > bestQ {
+		if (base == "en" || base == "ar") && q > bestQ {
 			best, bestQ = base, q
 		}
 	}

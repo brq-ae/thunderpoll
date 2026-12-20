@@ -3,7 +3,6 @@ package server
 import (
 	"compress/gzip"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,22 +11,39 @@ import (
 	"testing/fstest"
 
 	"thunderpoll/internal/config"
+	"thunderpoll/internal/live"
+	"thunderpoll/internal/store"
 )
 
-type db struct{ err error }
+var dist = fstest.MapFS{
+	"home.html":      {Data: []byte("<!doctype html>" + htmlTag + "home " + strings.Repeat("page ", 50) + bootMark + "</html>")},
+	"phone.html":     {Data: []byte("<!doctype html>" + htmlTag + "phone " + bootMark + "</html>")},
+	"host.html":      {Data: []byte("<!doctype html>" + htmlTag + "host " + bootMark + "</html>")},
+	"screen.html":    {Data: []byte("<!doctype html>" + htmlTag + "screen " + bootMark + "</html>")},
+	"assets/app.js":  {Data: []byte(strings.Repeat("let a = 1;", 50))},
+	"assets/app.css": {Data: []byte("a{}")},
+	"assets/f.woff2": {Data: []byte("font")},
+}
 
-func (d db) Ping(context.Context) error { return d.err }
+const testCode = "ABCD-EFGH-JKLM"
 
-func handler(t *testing.T, d db) http.Handler {
+func site(t *testing.T, cfg config.Config) (http.Handler, *store.Store, chan struct{}) {
 	t.Helper()
-	h, err := New(config.Config{Domain: "quiz.example.com", BehindProxy: true}, d, fstest.MapFS{
-		"index.html":     {Data: []byte("<!doctype html>" + htmlTag + strings.Repeat("page ", 50) + "</html>")},
-		"assets/app.js":  {Data: []byte(strings.Repeat("let a = 1;", 50))},
-		"assets/app.css": {Data: []byte("a{}")},
-	})
+	st, err := store.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { st.Close() })
+	stopping := make(chan struct{})
+	h, err := New(cfg, st, live.NewManager(st), testCode, dist, stopping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, st, stopping
+}
+
+func handler(t *testing.T) http.Handler {
+	h, _, _ := site(t, config.Config{Domain: "quiz.example.com", BehindProxy: true})
 	return h
 }
 
@@ -52,7 +68,7 @@ func text(t *testing.T, r *http.Response) string {
 }
 
 func TestLanguage(t *testing.T) {
-	h := handler(t, db{})
+	h := handler(t)
 	cases := []struct{ name, accept, cookie, want string }{
 		{"nothing", "", "", "en"},
 		{"arabic phone", "ar-AE,ar;q=0.9,en;q=0.8", "", "ar"},
@@ -79,7 +95,7 @@ func TestLanguage(t *testing.T) {
 }
 
 func TestChoosingLanguage(t *testing.T) {
-	h := handler(t, db{})
+	h := handler(t)
 	res := get(h, "/?lang=ar", nil)
 	if res.StatusCode != 303 || res.Header.Get("Location") != "/" {
 		t.Fatalf("got %d to %q", res.StatusCode, res.Header.Get("Location"))
@@ -94,7 +110,7 @@ func TestChoosingLanguage(t *testing.T) {
 }
 
 func TestProxyMistakesAreExplained(t *testing.T) {
-	h := handler(t, db{})
+	h := handler(t)
 	cases := []struct {
 		name   string
 		change func(*http.Request)
@@ -120,7 +136,7 @@ func TestProxyMistakesAreExplained(t *testing.T) {
 }
 
 func TestAssets(t *testing.T) {
-	h := handler(t, db{})
+	h := handler(t)
 	res := get(h, "/assets/app.js", func(r *http.Request) { r.Header.Set("Accept-Encoding", "br, gzip") })
 	if res.Header.Get("Content-Encoding") != "gzip" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/javascript") {
 		t.Fatalf("headers = %v", res.Header)
@@ -136,7 +152,10 @@ func TestAssets(t *testing.T) {
 	if res.Header.Get("Content-Encoding") != "" {
 		t.Fatal("compressed for a browser that refused it")
 	}
-	for _, p := range []string{"/assets/", "/assets/missing.js", "/assets/../index.html", "/nothing"} {
+	if kind := get(h, "/assets/f.woff2", nil).Header.Get("Content-Type"); kind != "font/woff2" {
+		t.Errorf("font type = %q", kind)
+	}
+	for _, p := range []string{"/assets/", "/assets/missing.js", "/assets/../home.html", "/nothing", "/123456"} {
 		if code := get(h, p, nil).StatusCode; code == 200 {
 			t.Errorf("%s was served", p)
 		}
@@ -144,7 +163,7 @@ func TestAssets(t *testing.T) {
 }
 
 func TestSafetyHeadersEverywhere(t *testing.T) {
-	h := handler(t, db{})
+	h := handler(t)
 	for _, p := range []string{"/", "/assets/app.js", "/nothing", "/healthz"} {
 		res := get(h, p, nil)
 		if !strings.Contains(res.Header.Get("Content-Security-Policy"), "default-src 'self'") || res.Header.Get("X-Content-Type-Options") != "nosniff" {
@@ -155,17 +174,19 @@ func TestSafetyHeadersEverywhere(t *testing.T) {
 
 func TestHealth(t *testing.T) {
 	inside := func(r *http.Request) { r.Host = "127.0.0.1:12103"; r.Header.Del("X-Forwarded-Proto") }
-	if code := get(handler(t, db{}), "/healthz", inside).StatusCode; code != 200 {
+	if code := get(handler(t), "/healthz", inside).StatusCode; code != 200 {
 		t.Fatalf("healthy = %d", code)
 	}
-	res := get(handler(t, db{errors.New("secret detail")}), "/healthz", inside)
-	if res.StatusCode != 503 || strings.Contains(text(t, res), "secret") {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the database cannot answer a request that is already over
+	res := get(handler(t), "/healthz", func(r *http.Request) { *r = *r.WithContext(ctx) })
+	if res.StatusCode != 503 || strings.Contains(text(t, res), "cancel") {
 		t.Fatalf("unhealthy = %d", res.StatusCode)
 	}
 }
 
 func TestMissingScreensAreExplained(t *testing.T) {
-	if _, err := New(config.Config{}, db{}, fstest.MapFS{}); err == nil || !strings.Contains(err.Error(), "screens are missing") {
+	if _, err := New(config.Config{}, nil, nil, "", fstest.MapFS{}, nil); err == nil || !strings.Contains(err.Error(), "screens are missing") {
 		t.Fatalf("error = %v", err)
 	}
 }
