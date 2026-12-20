@@ -78,13 +78,18 @@ func (a *app) phonePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := a.participant(w, r, e)
-	option, seq, err := a.st.Choice(r.Context(), e.Current(), who)
+	you, err := a.you(r, e, who)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	var first bytes.Buffer
-	if s, open := e.Open(); open {
+	if s, open := e.Open(); open && len(s.Poll.Options) > 0 {
+		got, err := a.st.Choice(r.Context(), s.Poll.ID, who)
+		if err != nil {
+			fail(w, err)
+			return
+		}
 		s.Code = code
 		mark := ""
 		if s.Rehearsal {
@@ -94,12 +99,12 @@ func (a *app) phonePage(w http.ResponseWriter, r *http.Request) {
 			live.State
 			Choice int64
 			Mark   string
-		}{s, option, mark}); err != nil {
+		}{s, got.Option, mark}); err != nil {
 			fail(w, err)
 			return
 		}
 	}
-	boot := fmt.Sprintf(`{"code":%q,"state":%s,"you":{"poll":%d,"option":%d,"seq":%d}}`, e.Code(), e.State(live.Phone), e.Current(), option, seq)
+	boot := fmt.Sprintf(`{"code":%q,"state":%s,"you":%s}`, e.Code(), e.PhoneState(string(who)), you)
 	a.serve(w, r, http.StatusOK, "phone", a.language(r), first.String(), boot)
 }
 

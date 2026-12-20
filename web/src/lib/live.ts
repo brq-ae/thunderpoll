@@ -1,13 +1,35 @@
 import type { Outcome } from './autosave.svelte';
+import { sync } from './clock.svelte';
 
 export type Option = { id: number; label: string; letter: string };
-export type Poll = { id: number; question: string; options: Option[] };
-export type Phase = 'soon' | 'ended' | 'waiting' | 'open' | 'closing' | 'shown' | 'hidden';
-export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean };
+// A plain question has no kind.
+export type Kind = 'quiz' | 'typed' | 'board' | 'podium';
+export type Poll = {
+  id: number;
+  question: string;
+  options: Option[] | null;
+  kind?: Kind;
+  startsAt?: number;
+  seconds?: number;
+  strict?: boolean;
+  // Once the answer is shown:
+  cancelled?: boolean;
+  correct?: number;
+  accepted?: string[];
+  right?: number;
+  total?: number;
+  final?: boolean;
+};
+export type Line = { id?: number; name: string; score: number; place: number };
+export type Me = { name: string; rename?: boolean; more?: boolean; total: number; place?: number; points: number; right?: boolean };
+export type Given = { text: string; n: number };
+export type Phase = 'soon' | 'ended' | 'waiting' | 'reading' | 'open' | 'closing' | 'shown' | 'hidden';
+export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean; kind?: Kind; correct: number; seconds?: number; strict?: boolean };
 // Asks the server to do something to the event.
 export type Act = (order: object) => Promise<Outcome>;
 export type State = {
   v: number;
+  now?: number;
   title: string;
   phase: Phase;
   poll?: Poll;
@@ -21,8 +43,12 @@ export type State = {
   rehearsal?: boolean;
   rehearses?: number;
   polls?: Listed[];
+  board?: Line[];
+  me?: Me;
+  top?: Line[];
+  given?: Given[];
 };
-export type You = { poll: number; option: number; seq: number };
+export type You = { poll: number; option: number; seq: number; text?: string };
 
 type Handlers = { state: (s: State) => void; you?: (y: You) => void; online?: (ok: boolean) => void };
 
@@ -60,6 +86,7 @@ export function follow(base: string, on: Handlers): () => void {
       alive();
       const s: State = JSON.parse(e.data);
       version = s.v;
+      sync(s.now);
       on.state(s);
     });
     mine.onerror = () => {
@@ -81,6 +108,7 @@ export function follow(base: string, on: Handlers): () => void {
       // An answer that took the slow road must not replace something newer.
       if (got.state.v >= version) {
         version = got.state.v;
+        sync(got.state.now);
         if (got.you) on.you?.(got.you);
         on.state(got.state);
       }

@@ -137,8 +137,8 @@ func TestEndingAnEvent(t *testing.T) {
 		t.Errorf("voting afterwards = %d %s", code, body)
 	}
 	_, body, _ := b.read("GET", "/host/events/1/results", "", "")
-	var got []live.Result
-	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got) != 1 || got[0].Results[1] != 1 {
+	var got live.Summary
+	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Questions) != 1 || got.Questions[0].Results[1] != 1 {
 		t.Fatalf("results = %s, %v", body, err)
 	}
 	if code, _ := b.post(t, "/host/events/1/do", `{"do":"add","question":"q","options":["a","b"]}`); code != 409 {

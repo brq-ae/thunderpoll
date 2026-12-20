@@ -1,15 +1,25 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t } from './i18n';
+  import Board from './lib/Board.svelte';
+  import { Clock, sync } from './lib/clock.svelte';
   import { follow, type State } from './lib/live';
   import Results from './lib/Results.svelte';
+  import TimeBar from './lib/TimeBar.svelte';
 
   let { id, site, state: first }: { id: number; site: string; state: State } = $props();
 
   // svelte-ignore state_referenced_locally
+  sync(first.now);
+  // svelte-ignore state_referenced_locally
   let s = $state.raw(first);
   let full = $state(false);
   let middle = $state<HTMLElement>();
+  const quiz = $derived(s.poll?.kind === 'quiz' || s.poll?.kind === 'typed');
+  const board = $derived(s.poll?.kind === 'board' || s.poll?.kind === 'podium');
+  const clock = new Clock(() => quiz && s.phase === 'open');
+  const limit = $derived((s.poll?.seconds ?? 0) * 1000);
+  const left = $derived((s.poll?.startsAt ?? 0) + limit - clock.now);
   const address = $derived(`${site.replace(/^https?:\/\//, '')}/${s.code}`);
 
   // Shrinks the answers until they fit, so long ones never cover anything.
@@ -25,6 +35,8 @@
     void s.poll?.id;
     void !s.results;
     void s.phase;
+    void s.poll?.cancelled;
+    void s.poll?.accepted?.length;
     fit();
   });
 
@@ -46,7 +58,7 @@
 <svelte:window onresize={fit} />
 <svelte:document onfullscreenchange={() => (full = !!document.fullscreenElement)} />
 
-<main class={{ dark: !s.poll }}>
+<main class={{ dark: !s.poll || s.poll.kind === 'podium' }}>
   {#if s.rehearsal}<p class="mark">{t('rehearsal')}</p>{/if}
   {#if s.phase === 'ended'}
     <div class="over"><h1>{t('thanks')}</h1></div>
@@ -60,12 +72,27 @@
       </div>
       <img src="/host/events/{id}/qr.svg" alt={address} />
     </div>
+  {:else if s.phase === 'reading'}
+    <div class="over"><h1 dir="auto">{s.poll.question}</h1><p class="soon">{t('answersSoon')}</p></div>
   {:else}
-    <h1 dir="auto" class={{ long: s.poll.question.length > 80 }}>{s.poll.question}</h1>
+    <h1 dir="auto" class={{ long: s.poll.question.length > 80 }}>{s.poll.question || t(s.poll.kind === 'podium' ? 'podium' : 'leaderboard')}</h1>
+    {#if quiz && s.phase === 'open'}<div class="time"><TimeBar {left} of={limit} /></div>{/if}
     <div class="middle" bind:this={middle}>
-      {#if s.results}
-        <div class="results"><Results options={s.poll.options} results={s.results} colourful /></div>
-      {:else}
+      {#if board}
+        <div class="results"><Board board={s.board ?? []} podium={s.poll.kind === 'podium'} /></div>
+      {:else if s.poll.cancelled}
+        <p class="answer">{t('notCounted')}</p>
+      {:else if s.poll.accepted}
+        <div class="answer">
+          <p>{t('theAnswer')}</p>
+          <p class="right">{#each s.poll.accepted as a, i}{i ? ' · ' : ''}<bdi>{a}</bdi>{/each}</p>
+          <p>{t('gotRight')}: {s.poll.right} / {s.poll.total}</p>
+        </div>
+      {:else if s.results && s.poll.options}
+        <div class="results"><Results options={s.poll.options} results={s.results} colourful correct={s.poll.correct} /></div>
+      {:else if s.poll.kind === 'typed'}
+        <p class="answer">{t('typeOnPhone')}</p>
+      {:else if s.poll.options}
         <ul>
           {#each s.poll.options as o, i (o.id)}
             <li class="c{i}"><b aria-hidden="true">{o.letter}</b><span dir="auto">{o.label}</span></li>
@@ -150,6 +177,25 @@
     width: 22rem;
     height: 22rem;
     border-radius: 1rem;
+  }
+  .soon {
+    margin-block-start: 1rem;
+    color: var(--dim);
+  }
+  .time {
+    flex: none;
+    font-size: 1.5rem;
+  }
+  .answer {
+    flex: 1;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .right {
+    color: var(--ok);
+    font-size: 2em;
+    font-weight: 700;
+    line-height: 1.3;
   }
   .middle {
     flex: 1;

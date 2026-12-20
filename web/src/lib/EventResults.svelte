@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t } from '../i18n';
-  import type { Option } from './live';
+  import Board from './Board.svelte';
+  import type { Line, Option } from './live';
   import Results from './Results.svelte';
 
-  type Result = { question: string; options: Option[]; results: number[] };
+  type Result = { question: string; kind?: string; options?: Option[]; results?: number[]; total: number; right?: number; correct?: number; accepted?: string[]; cancelled?: boolean };
   let { id }: { id: number } = $props();
   let list = $state.raw<Result[]>();
+  let winners = $state.raw<Line[]>();
   let failed = $state(false);
 
   async function load() {
@@ -14,24 +16,32 @@
     try {
       const res = await fetch(`/host/events/${id}/results`, { signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error();
-      list = await res.json();
+      ({ questions: list, winners } = await res.json());
     } catch {
       failed = true;
     }
   }
   onMount(load);
-  const total = (r: Result) => r.results.reduce((a, b) => a + b, 0);
 </script>
 
 {#if failed}
   <p class="problem" role="alert">{t('noConnection')}</p>
   <button onclick={load}>{t('tryAgain')}</button>
 {:else if list}
+  {#if winners?.length}
+    <section aria-labelledby="winners">
+      <h2 id="winners">{t('winners')}</h2>
+      <Board board={winners} />
+      <p class="quiet">{t('namesGo')}</p>
+    </section>
+  {/if}
   {#each list as r, i}
     <section aria-labelledby="r{i}">
       <h2 id="r{i}" dir="auto">{r.question}</h2>
-      <p class="quiet">{t('answered')}: {total(r)}</p>
-      <Results options={r.options} results={r.results} />
+      <p class="quiet">{t('answered')}: {r.total}{#if r.kind && !r.cancelled}{' · '}{t('gotRight')}: {r.right ?? 0}{/if}</p>
+      {#if r.cancelled}<p>{t('notCounted')}</p>{/if}
+      {#if r.accepted}<p>{t('theAnswer')}: <strong>{#each r.accepted as a, j}{j ? ' · ' : ''}<bdi>{a}</bdi>{/each}</strong></p>{/if}
+      {#if r.options && r.results}<Results options={r.options} results={r.results} correct={r.correct} />{/if}
     </section>
   {:else}
     <p>{t('noResults')}</p>

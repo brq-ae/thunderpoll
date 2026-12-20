@@ -37,8 +37,9 @@ const ReopenFor = 24 * time.Hour
 const MaxOptions = 6
 
 type Option struct {
-	ID    int64
-	Label string
+	ID      int64
+	Label   string
+	Correct bool // in a quiz
 }
 
 type Poll struct {
@@ -47,13 +48,32 @@ type Poll struct {
 	Live     bool
 	Phase    string
 	Options  []Option
+	Kind     string
+	// Only for a quiz:
+	Seconds   int
+	Strict    bool
+	StartedAt int64 // milliseconds
+	Cancelled bool
+	Settled   bool
 }
 
 // Complete says whether a question can be asked. Unfinished ones are saved too.
 func (p Poll) Complete() bool {
 	seen := map[string]bool{}
+	right := 0
 	for _, o := range p.Options {
 		seen[o.Label] = true
+		if o.Correct {
+			right++
+		}
+	}
+	switch {
+	case p.Board():
+		return true
+	case p.Kind == KindTyped:
+		return p.Question != "" && len(p.Options) > 0
+	case p.Kind == KindQuiz && right != 1:
+		return false
 	}
 	return p.Question != "" && len(p.Options) >= 2 && len(seen) == len(p.Options)
 }
@@ -86,7 +106,7 @@ type Card struct {
 func (s *Store) Events(ctx context.Context, owner int64) ([]Card, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.id, e.title, e.state, count(p.id), coalesce(sum(p.phase <> 'ready'), 0), e.people,
 			CASE e.state WHEN 'ended' THEN e.ended_at ELSE e.edited_at END AS at
-		FROM events e LEFT JOIN polls p ON p.event_id = e.id
+		FROM events e LEFT JOIN polls p ON p.event_id = e.id AND p.kind NOT IN ('board', 'podium')
 		WHERE e.owner = ? AND e.deleted_at = 0 AND e.rehearses IS NULL GROUP BY e.id ORDER BY at DESC, e.id DESC`, owner)
 	if err != nil {
 		return nil, err
@@ -220,7 +240,7 @@ func (s *Store) AddPoll(ctx context.Context, event int64, p Poll, at int) error 
 // start that was undone go, because they may belong to different wording.
 func (s *Store) SavePoll(ctx context.Context, event int64, p Poll) error {
 	return s.edit(ctx, event, func(tx *sql.Tx) error {
-		if err := one(tx.ExecContext(ctx, "UPDATE polls SET question = ?, live = ? WHERE id = ? AND event_id = ? AND phase = 'ready'", p.Question, p.Live, p.ID, event)); err != nil {
+		if err := one(tx.ExecContext(ctx, "UPDATE polls SET question = ?, live = ?, seconds = ?, strict = ? WHERE id = ? AND event_id = ? AND phase = 'ready'", p.Question, p.Live, p.Seconds, p.Strict, p.ID, event)); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM votes WHERE poll_id = ?", p.ID); err != nil {
@@ -286,8 +306,9 @@ func (s *Store) OpenEvent(ctx context.Context, event int64) error {
 }
 
 // EndEvent also breaks the link between people and their answers for good.
-// The answers from a rehearsal are erased altogether.
-func (s *Store) EndEvent(ctx context.Context, event int64, people int) error {
+// The answers from a rehearsal are erased altogether. Scores, by player, are
+// kept as totals, because they can't be worked out again afterwards.
+func (s *Store) EndEvent(ctx context.Context, event int64, people int, scores map[int64]int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -298,6 +319,14 @@ func (s *Store) EndEvent(ctx context.Context, event int64, people int) error {
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE polls SET phase = 'hidden' WHERE event_id = ? AND phase = 'open'", event); err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE polls SET settled = 1 WHERE event_id = ? AND phase <> 'ready'", event); err != nil {
+		return err
+	}
+	for id, score := range scores {
+		if _, err := tx.ExecContext(ctx, "UPDATE players SET score = ? WHERE id = ? AND event_id = ?", score, id, event); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM votes WHERE poll_id IN (SELECT p.id FROM polls p JOIN events e ON e.id = p.event_id WHERE e.id = ? AND e.rehearses IS NOT NULL)", event); err != nil {
 		return err
@@ -362,8 +391,8 @@ func (s *Store) ids(ctx context.Context, query string, args ...any) ([]int64, er
 }
 
 func addPoll(ctx context.Context, tx *sql.Tx, event int64, p Poll) error {
-	res, err := tx.ExecContext(ctx, `INSERT INTO polls (event_id, position, question, live)
-		SELECT ?1, coalesce(max(position), 0) + 1, ?2, ?3 FROM polls WHERE event_id = ?1`, event, p.Question, p.Live)
+	res, err := tx.ExecContext(ctx, `INSERT INTO polls (event_id, position, question, live, kind, seconds, strict)
+		SELECT ?1, coalesce(max(position), 0) + 1, ?2, ?3, coalesce(nullif(?4, ''), 'choice'), ?5, ?6 FROM polls WHERE event_id = ?1`, event, p.Question, p.Live, p.Kind, p.Seconds, p.Strict)
 	if err != nil {
 		return err
 	}
@@ -376,7 +405,7 @@ func addPoll(ctx context.Context, tx *sql.Tx, event int64, p Poll) error {
 
 func addOptions(ctx context.Context, tx *sql.Tx, poll int64, options []Option) error {
 	for i, o := range options {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO options (poll_id, position, label) VALUES (?, ?, ?)", poll, i+1, o.Label); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO options (poll_id, position, label, correct) VALUES (?, ?, ?, ?)", poll, i+1, o.Label, o.Correct); err != nil {
 			return err
 		}
 	}
@@ -399,7 +428,8 @@ func (s *Store) LoadEvent(ctx context.Context, id int64) (Event, error) {
 	} else if err != nil {
 		return e, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.question, p.live, p.phase, coalesce(o.id, 0), coalesce(o.label, '')
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.question, p.live, p.phase, p.kind, p.seconds, p.strict, p.started_at, p.cancelled, p.settled,
+			coalesce(o.id, 0), coalesce(o.label, ''), coalesce(o.correct, 0)
 		FROM polls p LEFT JOIN options o ON o.poll_id = p.id WHERE p.event_id = ? ORDER BY p.position, o.position`, id)
 	if err != nil {
 		return e, err
@@ -408,7 +438,7 @@ func (s *Store) LoadEvent(ctx context.Context, id int64) (Event, error) {
 	for rows.Next() {
 		var p Poll
 		var o Option
-		if err := rows.Scan(&p.ID, &p.Question, &p.Live, &p.Phase, &o.ID, &o.Label); err != nil {
+		if err := rows.Scan(&p.ID, &p.Question, &p.Live, &p.Phase, &p.Kind, &p.Seconds, &p.Strict, &p.StartedAt, &p.Cancelled, &p.Settled, &o.ID, &o.Label, &o.Correct); err != nil {
 			return e, err
 		}
 		if n := len(e.Polls); n == 0 || e.Polls[n-1].ID != p.ID {
@@ -424,13 +454,13 @@ func (s *Store) LoadEvent(ctx context.Context, id int64) (Event, error) {
 
 // Move changes a poll's phase and which poll is on screen, together or not at
 // all. It reports false if the poll was not in the expected phase.
-func (s *Store) Move(ctx context.Context, event, poll int64, from, to string, current int64, people int) (bool, error) {
+func (s *Store) Move(ctx context.Context, event, poll int64, from, to string, current, started int64, people int) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "UPDATE polls SET phase = ? WHERE id = ? AND event_id = ? AND phase = ?", to, poll, event, from)
+	res, err := tx.ExecContext(ctx, "UPDATE polls SET phase = ?, started_at = ? WHERE id = ? AND event_id = ? AND phase = ?", to, started, poll, event, from)
 	if err != nil {
 		return false, err
 	}
@@ -443,8 +473,10 @@ func (s *Store) Move(ctx context.Context, event, poll int64, from, to string, cu
 	return true, tx.Commit()
 }
 
+// Counts says how many chose each option. Typed answers that match nothing
+// are counted under 0.
 func (s *Store) Counts(ctx context.Context, poll int64) (map[int64]int, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT option_id, count(*) FROM votes WHERE poll_id = ? GROUP BY option_id", poll)
+	rows, err := s.db.QueryContext(ctx, "SELECT coalesce(option_id, 0), count(*) FROM votes WHERE poll_id = ? GROUP BY option_id", poll)
 	if err != nil {
 		return nil, err
 	}
@@ -461,11 +493,14 @@ func (s *Store) Counts(ctx context.Context, poll int64) (map[int64]int, error) {
 	return counts, rows.Err()
 }
 
-// Choice is a person's saved answer; both numbers are zero if there is none.
-func (s *Store) Choice(ctx context.Context, poll int64, who []byte) (option, seq int64, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT option_id, seq FROM votes WHERE poll_id = ? AND participant = ?", poll, who).Scan(&option, &seq)
+// Choice is a person's saved answer, or all zero if there is none.
+func (s *Store) Choice(ctx context.Context, poll int64, who []byte) (got Saved, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT coalesce(option_id, 0), text, seq FROM votes WHERE poll_id = ? AND participant = ?", poll, who).Scan(&got.Option, &got.Text, &got.Seq)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
-	return option, seq, err
+	if got.Text != "" {
+		got.Option = 0 // only says which accepted answer it matches
+	}
+	return got, err
 }

@@ -10,6 +10,8 @@ var errClosed = errors.New("the app is stopping")
 type Vote struct {
 	Event, Poll, Option, Seq int64
 	Who                      []byte
+	Text                     string // a typed answer, instead of an option
+	Took                     int64  // milliseconds from the start of a quiz question
 }
 
 // Saved is what the database holds after a vote was handled. Option and Seq
@@ -17,6 +19,7 @@ type Vote struct {
 type Saved struct {
 	Option, Seq int64
 	Open        bool
+	Text        string
 }
 
 type voteJob struct {
@@ -86,16 +89,20 @@ func (s *Store) saveGroup(jobs []voteJob) ([]Saved, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	// The WHERE lines accept only a real option of an open poll in this event.
-	put, err := tx.PrepareContext(ctx, `INSERT INTO votes (poll_id, participant, option_id, seq)
-		SELECT p.id, ?1, o.id, ?2 FROM polls p JOIN options o ON o.poll_id = p.id
-		WHERE p.id = ?3 AND o.id = ?4 AND p.event_id = ?5 AND p.phase = 'open'
-		ON CONFLICT DO UPDATE SET option_id = excluded.option_id, seq = excluded.seq WHERE excluded.seq > votes.seq`)
+	// The WHERE lines accept only a real option of an open poll in this event,
+	// or words if the question asks for them. Sending the same answer again
+	// does not cost any time.
+	put, err := tx.PrepareContext(ctx, `INSERT INTO votes (poll_id, participant, option_id, seq, text, took)
+		SELECT p.id, ?1, o.id, ?2, iif(p.kind = 'typed', ?6, ''), ?7 FROM polls p LEFT JOIN options o ON o.poll_id = p.id AND o.id = ?4 AND p.kind <> 'typed'
+		WHERE p.id = ?3 AND p.event_id = ?5 AND p.phase = 'open' AND (o.id IS NOT NULL OR p.kind = 'typed' AND ?6 <> '')
+		ON CONFLICT DO UPDATE SET option_id = excluded.option_id, seq = excluded.seq, text = excluded.text,
+			took = iif(votes.option_id IS excluded.option_id AND votes.text = excluded.text, votes.took, excluded.took)
+		WHERE excluded.seq > votes.seq`)
 	if err != nil {
 		return nil, err
 	}
 	defer put.Close()
-	read, err := tx.PrepareContext(ctx, `SELECT coalesce(max(v.option_id), 0), coalesce(max(v.seq), 0), coalesce(max(p.phase = 'open'), 0)
+	read, err := tx.PrepareContext(ctx, `SELECT coalesce(max(v.option_id), 0), coalesce(max(v.seq), 0), coalesce(max(p.phase = 'open'), 0), coalesce(max(v.text), '')
 		FROM polls p LEFT JOIN votes v ON v.poll_id = p.id AND v.participant = ?1 WHERE p.id = ?2 AND p.event_id = ?3`)
 	if err != nil {
 		return nil, err
@@ -104,10 +111,10 @@ func (s *Store) saveGroup(jobs []voteJob) ([]Saved, error) {
 	out := make([]Saved, len(jobs))
 	for i, j := range jobs {
 		v := j.vote
-		if _, err := put.ExecContext(ctx, v.Who, v.Seq, v.Poll, v.Option, v.Event); err != nil {
+		if _, err := put.ExecContext(ctx, v.Who, v.Seq, v.Poll, v.Option, v.Event, v.Text, v.Took); err != nil {
 			return nil, err
 		}
-		if err := read.QueryRowContext(ctx, v.Who, v.Poll, v.Event).Scan(&out[i].Option, &out[i].Seq, &out[i].Open); err != nil {
+		if err := read.QueryRowContext(ctx, v.Who, v.Poll, v.Event).Scan(&out[i].Option, &out[i].Seq, &out[i].Open, &out[i].Text); err != nil {
 			return nil, err
 		}
 	}

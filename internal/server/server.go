@@ -92,6 +92,8 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 	mux.HandleFunc("GET /p/{code}/live", a.phone(a.phoneLive))
 	mux.HandleFunc("GET /p/{code}/state", a.phone(a.phoneState))
 	mux.HandleFunc("POST /p/{code}/vote", a.phone(a.vote))
+	mux.HandleFunc("POST /p/{code}/name", a.phone(a.name))
+	mux.HandleFunc("POST /p/{code}/more", a.phone(a.more))
 	mux.HandleFunc("GET /host", a.hostPage)
 	mux.HandleFunc("GET /host/events/{id}", a.eventPage)
 	mux.HandleFunc("GET /screen/{id}", a.screenPage)

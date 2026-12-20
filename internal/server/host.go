@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"rsc.io/qr"
@@ -79,6 +80,14 @@ type order struct {
 	Title    string
 	Lang     string
 	At       *int
+	// For a quiz:
+	Kind    string
+	Correct *int // which of the options is right
+	Seconds int
+	Strict  bool
+	Option  int64
+	Text    string
+	Player  int64
 }
 
 // read decodes a request from the host's pages, or answers it with an error.
@@ -118,6 +127,21 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 		err = e.Hide(ctx, o.Poll)
 	case "undo":
 		err = e.UndoStart(ctx, o.Poll)
+	case "go":
+		err = e.Go(ctx, o.Poll)
+	case "correct":
+		err = e.Correct(ctx, o.Poll, o.Option)
+	case "accept":
+		text, good := words(o.Text, 100)
+		if !good {
+			refuse(w, http.StatusBadRequest, "addProblem")
+			return
+		}
+		err = e.Accept(ctx, o.Poll, text)
+	case "cancel":
+		err = e.Cancel(ctx, o.Poll)
+	case "replace":
+		err = e.Rename(ctx, o.Player)
 	case "rename":
 		title := strings.TrimSpace(o.Title)
 		if n := utf8.RuneCountInString(title); n == 0 || n > 100 || o.Lang != "en" && o.Lang != "ar" {
@@ -155,16 +179,36 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 // poll reads a question as far as it is written. Unfinished ones are kept, so
 // nothing is lost while typing, but they cannot be started.
 func (o order) poll() (store.Poll, bool) {
-	p := store.Poll{ID: o.Poll, Question: strings.TrimSpace(o.Question), Live: o.Live}
-	for _, label := range o.Options {
+	p := store.Poll{ID: o.Poll, Question: strings.TrimSpace(o.Question), Kind: o.Kind, Seconds: o.Seconds, Strict: o.Strict}
+	switch o.Kind {
+	case "", store.KindChoice:
+		p.Live = o.Live
+	case store.KindQuiz, store.KindTyped:
+	case store.KindBoard, store.KindPodium:
+		o.Options = nil
+	default:
+		return p, false
+	}
+	if p.Seconds < 5 || p.Seconds > 300 {
+		p.Seconds = 30
+	}
+	for i, label := range o.Options {
 		if label = strings.TrimSpace(label); label != "" {
-			p.Options = append(p.Options, store.Option{Label: label})
+			right := o.Kind == store.KindTyped || o.Kind == store.KindQuiz && o.Correct != nil && *o.Correct == i
+			p.Options = append(p.Options, store.Option{Label: label, Correct: right})
 			if utf8.RuneCountInString(label) > 100 {
 				return p, false
 			}
 		}
 	}
 	return p, utf8.RuneCountInString(p.Question) <= 200 && len(p.Options) <= store.MaxOptions
+}
+
+// words cleans up something a person typed, or says it is empty, too long or
+// not plain text.
+func words(s string, most int) (string, bool) {
+	s = strings.Join(strings.Fields(s), " ")
+	return s, s != "" && utf8.ValidString(s) && utf8.RuneCountInString(s) <= most && !strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.C, r) && r != '\u200c' && r != '\u200d' })
 }
 
 func (a *app) cards(ctx context.Context, user store.User) (string, error) {

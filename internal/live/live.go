@@ -37,13 +37,16 @@ type Manager struct {
 	// Grace is how long answers already on their way may still arrive after the
 	// host asks for the results.
 	Grace time.Duration
+	// Reading is how long people see a quiz question before its answers, so
+	// that fast readers have no head start.
+	Reading time.Duration
 
 	mu     sync.Mutex
 	events map[int64]*Event
 }
 
 func NewManager(st *store.Store) *Manager {
-	return &Manager{st: st, Grace: 700 * time.Millisecond, events: map[int64]*Event{}}
+	return &Manager{st: st, Grace: 700 * time.Millisecond, Reading: 3500 * time.Millisecond, events: map[int64]*Event{}}
 }
 
 func (m *Manager) Get(ctx context.Context, id int64) (*Event, error) {
@@ -56,9 +59,15 @@ func (m *Manager) Get(ctx context.Context, id int64) (*Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Event{id: data.ID, code: data.Code, st: m.st, grace: m.Grace, data: data, subs: map[*Sub]struct{}{}, streams: map[string]int{}, seen: map[string]time.Time{}}
+	e := &Event{id: data.ID, code: data.Code, st: m.st, grace: m.Grace, reading: m.Reading, data: data, subs: map[*Sub]struct{}{}, streams: map[string]int{}, seen: map[string]time.Time{}}
+	if err := e.loadPlayers(ctx); err != nil {
+		return nil, err
+	}
 	if err := e.publish(ctx); err != nil {
 		return nil, err
+	}
+	if p := e.find(e.data.Current); p != nil {
+		e.whenRead(p)
 	}
 	m.events[id] = e
 	return e, nil
@@ -146,8 +155,11 @@ func (m *Manager) RemoveHost(ctx context.Context, user int64) error {
 	return nil
 }
 
-// keepBackups is promised on the privacy page.
-const keepBackups = 30 * 24 * time.Hour
+// Both are promised on the privacy page.
+const (
+	keepBackups = 30 * 24 * time.Hour
+	keepNames   = 30 * 24 * time.Hour // and typed answers, after the event
+)
 
 // Tidy ends forgotten events, and removes deleted ones and old backups, until
 // ctx is done.
@@ -170,9 +182,12 @@ func (m *Manager) tidy(ctx context.Context, now time.Time) error {
 	if err := m.st.Purge(ctx, now.Add(-time.Hour)); err != nil {
 		return err
 	}
+	if err := m.st.Forget(ctx, now.Add(-store.ReopenFor), now.Add(-keepNames)); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	for id, e := range m.events {
-		if e.discarded(now.Add(-time.Hour)) {
+		if e.discarded(now.Add(-time.Hour)) || e.over(now.Add(-store.ReopenFor)) {
 			delete(m.events, id)
 		}
 	}
@@ -213,10 +228,11 @@ type view struct {
 }
 
 type Event struct {
-	id    int64
-	code  string
-	st    *store.Store
-	grace time.Duration
+	id      int64
+	code    string
+	st      *store.Store
+	grace   time.Duration
+	reading time.Duration
 
 	mu      sync.Mutex
 	data    store.Event
@@ -227,6 +243,11 @@ type Event struct {
 	streams map[string]int       // open live channels per phone
 	seen    map[string]time.Time // phones that check regularly or just left
 	waiting bool                 // a refresh is already planned
+
+	players map[string]*player // only in events with a quiz
+	ranking []*player          // everyone with points, best first
+	stale   bool               // the scores must be worked out again
+	turn    int                // grows when phones must look at themselves again
 }
 
 type option struct {
@@ -239,6 +260,18 @@ type poll struct {
 	ID       int64    `json:"id"`
 	Question string   `json:"question"`
 	Options  []option `json:"options"`
+	Kind     string   `json:"kind,omitempty"` // empty for a plain question
+	// Only for a quiz question:
+	StartsAt int64 `json:"startsAt,omitempty"`
+	Seconds  int   `json:"seconds,omitempty"`
+	Strict   bool  `json:"strict,omitempty"`
+	// Only once the answer is shown:
+	Cancelled bool     `json:"cancelled,omitempty"`
+	Correct   int64    `json:"correct,omitempty"`
+	Accepted  []string `json:"accepted,omitempty"`
+	Right     *int     `json:"right,omitempty"`
+	Total     int      `json:"total,omitempty"`
+	Final     bool     `json:"final,omitempty"` // too late to correct it
 }
 
 type listed struct {
@@ -249,26 +282,34 @@ type listed struct {
 	// For editing:
 	Options  []string `json:"options"`
 	Complete bool     `json:"complete"`
+	Kind     string   `json:"kind,omitempty"`
+	Correct  int      `json:"correct"` // the place of the right answer, or -1
+	Seconds  int      `json:"seconds,omitempty"`
+	Strict   bool     `json:"strict,omitempty"`
 }
 
 // State is what a device draws. Phones never receive results early: the fields
 // stay out of the message, rather than being hidden on the phone.
 type State struct {
 	Title    string `json:"title"`
-	Phase    string `json:"phase"` // soon, waiting, open, closing, shown, hidden, ended
+	Phase    string `json:"phase"` // soon, waiting, reading, open, closing, shown, hidden, ended
 	Poll     *poll  `json:"poll,omitempty"`
 	Results  []int  `json:"results,omitempty"`
 	Answered *int   `json:"answered,omitempty"`
 	People   *int   `json:"people,omitempty"`
 	Code     string `json:"code,omitempty"`
 	// Rehearsal marks every screen, so nobody takes it for the real event.
-	Rehearsal bool `json:"rehearsal,omitempty"`
+	Rehearsal bool   `json:"rehearsal,omitempty"`
+	Board     []line `json:"board,omitempty"`
+	Turn      int    `json:"turn,omitempty"`
 	// Only for the host:
-	Stage     string   `json:"stage,omitempty"` // draft, live, ended
-	Lang      string   `json:"lang,omitempty"`
-	EndedAt   int64    `json:"endedAt,omitempty"`
-	Rehearses int64    `json:"rehearses,omitempty"`
-	Polls     []listed `json:"polls,omitempty"`
+	Stage     string        `json:"stage,omitempty"` // draft, live, ended
+	Lang      string        `json:"lang,omitempty"`
+	EndedAt   int64         `json:"endedAt,omitempty"`
+	Rehearses int64         `json:"rehearses,omitempty"`
+	Polls     []listed      `json:"polls,omitempty"`
+	Top       []line        `json:"top,omitempty"`   // who a leaderboard would show
+	Given     []store.Given `json:"given,omitempty"` // typed answers not accepted
 }
 
 var letters = map[string][]string{
@@ -310,6 +351,13 @@ func (e *Event) discarded(then time.Time) bool {
 	return e.data.Rehearses != 0 && e.data.State == store.Ended && e.data.EndedAt < then.Unix()
 }
 
+// over says whether this ended before then and nobody is looking at it.
+func (e *Event) over(then time.Time) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.data.State == store.Ended && e.data.EndedAt < then.Unix() && len(e.subs) == 0
+}
+
 func (e *Event) find(id int64) *store.Poll {
 	for i := range e.data.Polls {
 		if e.data.Polls[i].ID == id {
@@ -334,8 +382,17 @@ func (e *Event) people() int {
 // publish works out every view again and wakes only the devices whose view
 // changed. The caller holds the lock, or is the only user of e.
 func (e *Event) publish(ctx context.Context) error {
-	phone := State{Title: e.data.Title, Phase: "waiting", Rehearsal: e.data.Rehearses != 0}
+	if err := e.savePlayers(ctx); err != nil {
+		return err
+	}
+	if e.stale {
+		if err := e.score(ctx); err != nil {
+			return err
+		}
+	}
+	phone := State{Title: e.data.Title, Phase: "waiting", Rehearsal: e.data.Rehearses != 0, Turn: e.turn}
 	answered := 0
+	var given []store.Given
 	if e.data.State == store.Draft {
 		phone.Phase = "soon"
 	} else if e.data.State == store.Ended {
@@ -349,14 +406,30 @@ func (e *Event) publish(ctx context.Context) error {
 		if e.closing == p.ID {
 			phone.Phase = "closing"
 		}
-		phone.Poll = &poll{ID: p.ID, Question: p.Question}
-		results := make([]int, len(p.Options))
-		for i, o := range p.Options {
-			phone.Poll.Options = append(phone.Poll.Options, option{o.ID, o.Label, letters[e.data.Lang][i]})
-			results[i] = counts[o.ID]
-			answered += counts[o.ID]
+		for _, n := range counts {
+			answered += n
 		}
-		if p.Phase == store.PhaseShown || p.Live && p.Phase == store.PhaseOpen && answered >= minimumLive {
+		phone.Poll = &poll{ID: p.ID, Question: p.Question}
+		if p.Kind != store.KindChoice {
+			phone.Poll.Kind = p.Kind
+		}
+		results := make([]int, len(p.Options))
+		if p.Kind == store.KindChoice || p.Kind == store.KindQuiz {
+			for i, o := range p.Options {
+				phone.Poll.Options = append(phone.Poll.Options, option{o.ID, o.Label, letters[e.data.Lang][i]})
+				results[i] = counts[o.ID]
+			}
+		}
+		switch {
+		case p.Quiz():
+			if given, err = e.quizView(ctx, p, &phone, counts, answered, results); err != nil {
+				return err
+			}
+		case p.Kind == store.KindBoard:
+			phone.Board = e.top(5, false)
+		case p.Kind == store.KindPodium:
+			phone.Board = e.top(3, false)
+		case p.Phase == store.PhaseShown || p.Live && p.Phase == store.PhaseOpen && answered >= minimumLive:
 			phone.Results = results
 		}
 	}
@@ -366,12 +439,25 @@ func (e *Event) publish(ctx context.Context) error {
 	host := screen
 	host.Stage, host.Lang, host.EndedAt = e.data.State, e.data.Lang, e.data.EndedAt
 	host.Rehearses = e.data.Rehearses
+	host.Given = given
+	if e.data.State == store.Live {
+		host.Top = e.top(5, true)
+	}
 	for _, p := range e.data.Polls {
-		labels := []string{}
-		for _, o := range p.Options {
-			labels = append(labels, o.Label)
+		l := listed{ID: p.ID, Question: p.Question, Phase: p.Phase, Live: p.Live, Options: []string{}, Complete: p.Complete(), Correct: -1}
+		for i, o := range p.Options {
+			l.Options = append(l.Options, o.Label)
+			if o.Correct {
+				l.Correct = i
+			}
 		}
-		host.Polls = append(host.Polls, listed{p.ID, p.Question, p.Phase, p.Live, labels, p.Complete()})
+		if p.Kind != store.KindChoice {
+			l.Kind = p.Kind
+		}
+		if p.Quiz() {
+			l.Seconds, l.Strict = p.Seconds, p.Strict
+		}
+		host.Polls = append(host.Polls, l)
 	}
 	for role, st := range [roles]State{Phone: phone, Screen: screen, Host: host} {
 		b, err := json.Marshal(st)
@@ -392,12 +478,63 @@ func (e *Event) publish(ctx context.Context) error {
 	return nil
 }
 
+// quizView fills in a quiz question. Until the host shows the answer, nothing
+// that is sent gives it away.
+func (e *Event) quizView(ctx context.Context, p *store.Poll, phone *State, counts map[int64]int, answered int, results []int) (given []store.Given, err error) {
+	v := phone.Poll
+	v.StartsAt, v.Seconds, v.Strict = p.StartedAt, p.Seconds, p.Strict
+	if p.Phase == store.PhaseOpen && time.Now().UnixMilli() < p.StartedAt {
+		phone.Phase, v.Options = "reading", nil
+	}
+	if p.Phase != store.PhaseShown {
+		return nil, nil
+	}
+	v.Final = p.Settled
+	if v.Cancelled = p.Cancelled; p.Cancelled {
+		v.Options = nil
+		return nil, nil
+	}
+	right := 0
+	for _, o := range p.Options {
+		if o.Correct {
+			right += counts[o.ID]
+			v.Correct = o.ID
+		}
+	}
+	v.Right, v.Total = &right, answered
+	if p.Kind == store.KindQuiz {
+		phone.Results = results
+		return nil, nil
+	}
+	v.Correct = 0
+	for _, o := range p.Options {
+		v.Accepted = append(v.Accepted, o.Label)
+	}
+	return e.given(ctx, p)
+}
+
+// whenRead shows the answers as soon as the reading time is over.
+func (e *Event) whenRead(p *store.Poll) {
+	if wait := time.Until(time.UnixMilli(p.StartedAt)); p.Quiz() && p.Phase == store.PhaseOpen && wait > 0 {
+		time.AfterFunc(wait+5*time.Millisecond, func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if err := e.publish(ctx); err != nil {
+				slog.Error("Showing the answers failed", "error", err)
+			}
+		})
+	}
+}
+
 // State returns the newest view as JSON, with "v" growing on every change.
+// "now" lets a device count down correctly even if its own clock is wrong.
 func (e *Event) State(role Role) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	v := e.views[role]
-	return fmt.Sprintf(`{"v":%d,%s`, v.version, v.body[1:])
+	return fmt.Sprintf(`{"v":%d,"now":%d,%s`, v.version, time.Now().UnixMilli(), v.body[1:])
 }
 
 // Open returns the question phones may answer now, or false.
@@ -499,6 +636,16 @@ func (s *Sub) Close() {
 
 func (e *Event) Vote(ctx context.Context, v store.Vote) (store.Saved, error) {
 	v.Event = e.id
+	e.mu.Lock()
+	if p := e.find(v.Poll); p != nil && p.Quiz() {
+		took, ok := e.inTime(p, string(v.Who))
+		if !ok {
+			e.mu.Unlock()
+			return e.st.Choice(ctx, v.Poll, v.Who)
+		}
+		v.Took = took
+	}
+	e.mu.Unlock()
 	saved, err := e.st.Vote(ctx, v)
 	if err == nil {
 		e.mu.Lock()
@@ -509,15 +656,17 @@ func (e *Event) Vote(ctx context.Context, v store.Vote) (store.Saved, error) {
 }
 
 // move saves a change first and only then tells anyone about it.
-func (e *Event) move(ctx context.Context, p *store.Poll, to string, current int64) error {
-	ok, err := e.st.Move(ctx, e.id, p.ID, p.Phase, to, current, e.people())
+func (e *Event) move(ctx context.Context, p *store.Poll, to string, current, started int64) error {
+	ok, err := e.st.Move(ctx, e.id, p.ID, p.Phase, to, current, started, e.people())
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return ErrNotNow
 	}
-	p.Phase, e.data.Current = to, current
+	p.Phase, p.StartedAt, e.data.Current = to, started, current
+	e.stale = true
+	e.whenRead(p)
 	return e.publish(ctx)
 }
 
@@ -528,13 +677,20 @@ func (e *Event) Start(ctx context.Context, id int64) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	p := e.find(id)
-	if p != nil && p.Phase == store.PhaseOpen && e.data.Current == id {
+	if p != nil && e.data.Current == id && (p.Phase == store.PhaseOpen || p.Board() && p.Phase == store.PhaseShown) {
 		return nil
 	}
 	if now := e.find(e.data.Current); p == nil || e.data.State != store.Live || !p.Complete() || p.Phase != store.PhaseReady || now != nil && now.Phase == store.PhaseOpen {
 		return ErrNotNow
 	}
-	return e.move(ctx, p, store.PhaseOpen, id)
+	if p.Board() {
+		return e.move(ctx, p, store.PhaseShown, id, 0)
+	}
+	start := time.Now()
+	if p.Quiz() {
+		start = start.Add(e.reading)
+	}
+	return e.move(ctx, p, store.PhaseOpen, id, start.UnixMilli())
 }
 
 func (e *Event) Show(ctx context.Context, id int64) error {
@@ -561,7 +717,7 @@ func (e *Event) Show(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	if err := e.move(ctx, p, store.PhaseShown, id); err != nil {
+	if err := e.move(ctx, p, store.PhaseShown, id, p.StartedAt); err != nil {
 		// Still open: phones must not stay on "closing".
 		return errors.Join(err, e.publish(ctx))
 	}
@@ -572,13 +728,13 @@ func (e *Event) Hide(ctx context.Context, id int64) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	p := e.find(id)
-	if p == nil || e.data.State != store.Live || e.data.Current != id || p.Phase != store.PhaseShown && p.Phase != store.PhaseHidden {
+	if p == nil || e.data.State != store.Live || e.data.Current != id || p.Quiz() || p.Board() || p.Phase != store.PhaseShown && p.Phase != store.PhaseHidden {
 		return ErrNotNow
 	}
 	if p.Phase == store.PhaseHidden {
 		return nil
 	}
-	return e.move(ctx, p, store.PhaseHidden, id)
+	return e.move(ctx, p, store.PhaseHidden, id, p.StartedAt)
 }
 
 // UndoStart takes the question back. Answers already given are kept, in case
@@ -590,7 +746,7 @@ func (e *Event) UndoStart(ctx context.Context, id int64) error {
 	if p != nil && p.Phase == store.PhaseReady {
 		return nil
 	}
-	if p == nil || p.Phase != store.PhaseOpen || e.closing == id {
+	if p == nil || p.Phase != store.PhaseOpen && !(p.Board() && p.Phase == store.PhaseShown && e.data.Current == id) || e.data.State != store.Live || e.closing == id {
 		return ErrNotNow
 	}
 	var before int64
@@ -602,7 +758,7 @@ func (e *Event) UndoStart(ctx context.Context, id int64) error {
 			before = q.ID
 		}
 	}
-	return e.move(ctx, p, store.PhaseReady, before)
+	return e.move(ctx, p, store.PhaseReady, before, 0)
 }
 
 // Change saves an edit and then shows everyone the event as it is now.
@@ -622,7 +778,7 @@ func (e *Event) change(ctx context.Context, edit func() error) error {
 	if err != nil {
 		return err
 	}
-	e.data = data
+	e.data, e.stale = data, true
 	return e.publish(ctx)
 }
 
@@ -644,7 +800,24 @@ func (e *Event) End(ctx context.Context) error {
 	if e.closing != 0 {
 		return ErrNotNow
 	}
-	return e.change(ctx, func() error { return e.st.EndEvent(ctx, e.id, e.people()) })
+	if p := e.find(e.data.Current); p != nil && p.Kind == store.KindTyped && p.Phase == store.PhaseOpen {
+		if err := e.grade(ctx, p); err != nil {
+			return err
+		}
+	}
+	if err := e.score(ctx); err != nil {
+		return err
+	}
+	totals := map[int64]int{}
+	for _, p := range e.players {
+		totals[p.ID] = p.total
+	}
+	return e.change(ctx, func() error {
+		if err := e.st.EndEvent(ctx, e.id, e.people(), totals); err != nil {
+			return err
+		}
+		return e.loadPlayers(ctx)
+	})
 }
 
 func (e *Event) Reopen(ctx context.Context) error {
@@ -658,30 +831,58 @@ func (e *Event) Reopen(ctx context.Context) error {
 
 // Result is one finished question with its answers.
 type Result struct {
-	Question string   `json:"question"`
-	Options  []option `json:"options"`
-	Results  []int    `json:"results"`
+	Question  string   `json:"question"`
+	Kind      string   `json:"kind,omitempty"`
+	Options   []option `json:"options,omitempty"`
+	Results   []int    `json:"results,omitempty"`
+	Total     int      `json:"total"`
+	Right     int      `json:"right,omitempty"`
+	Correct   int64    `json:"correct,omitempty"`
+	Accepted  []string `json:"accepted,omitempty"`
+	Cancelled bool     `json:"cancelled,omitempty"`
 }
 
-// Results lists every question that was asked and is no longer open.
-func (e *Event) Results(ctx context.Context) ([]Result, error) {
+type Summary struct {
+	Questions []Result `json:"questions"`
+	Winners   []line   `json:"winners,omitempty"`
+}
+
+// Results lists every question that was asked and is no longer open, and who
+// did best in the quiz.
+func (e *Event) Results(ctx context.Context) (Summary, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	out := []Result{}
+	out := Summary{Questions: []Result{}, Winners: e.top(10, false)}
 	for _, p := range e.data.Polls {
-		if p.Phase != store.PhaseShown && p.Phase != store.PhaseHidden {
+		if p.Board() || p.Phase != store.PhaseShown && p.Phase != store.PhaseHidden {
 			continue
 		}
 		counts, err := e.st.Counts(ctx, p.ID)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
-		r := Result{Question: p.Question}
+		r := Result{Question: p.Question, Cancelled: p.Cancelled}
+		if p.Kind != store.KindChoice {
+			r.Kind = p.Kind
+		}
+		for _, n := range counts {
+			r.Total += n
+		}
 		for i, o := range p.Options {
+			if o.Correct {
+				r.Right += counts[o.ID]
+			}
+			if p.Kind == store.KindTyped {
+				r.Accepted = append(r.Accepted, o.Label)
+				continue
+			}
+			if o.Correct {
+				r.Correct = o.ID
+			}
 			r.Options = append(r.Options, option{o.ID, o.Label, letters[e.data.Lang][i]})
 			r.Results = append(r.Results, counts[o.ID])
 		}
-		out = append(out, r)
+		out.Questions = append(out.Questions, r)
 	}
 	return out, nil
 }

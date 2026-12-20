@@ -77,11 +77,11 @@ func TestUpdateFromTheFirstRelease(t *testing.T) {
 	if c, err := s.Counts(ctx, 1); err != nil || c[2] != 1 {
 		t.Fatalf("old votes = %v, %v", c, err)
 	}
-	if o, _, err := s.Choice(ctx, 1, []byte{1}); err != nil || o != 0 {
-		t.Errorf("a finished event still knows who answered: %d, %v", o, err)
+	if o, err := s.Choice(ctx, 1, []byte{1}); err != nil || o.Option != 0 {
+		t.Errorf("a finished event still knows who answered: %+v, %v", o, err)
 	}
-	if o, _, err := s.Choice(ctx, 2, []byte{1}); err != nil || o != 4 {
-		t.Errorf("the running event forgot an answer: %d, %v", o, err)
+	if o, err := s.Choice(ctx, 2, []byte{1}); err != nil || o.Option != 4 {
+		t.Errorf("the running event forgot an answer: %+v, %v", o, err)
 	}
 	if yes, err := s.HasUsers(ctx); err != nil || yes {
 		t.Fatalf("users = %v, %v", yes, err)

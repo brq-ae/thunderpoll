@@ -3,17 +3,17 @@
   import type { Option } from './live';
   import { percentages } from './percent';
 
-  type Props = { options: Option[]; results: number[]; mine?: number; colourful?: boolean };
-  let { options, results, mine = 0, colourful = false }: Props = $props();
+  type Props = { options: Option[]; results: number[]; mine?: number; colourful?: boolean; correct?: number };
+  let { options, results, mine = 0, colourful = false, correct = 0 }: Props = $props();
   const percent = $derived(percentages(results));
 </script>
 
-<ol class={{ colourful }}>
+<ol class={{ colourful, marked: correct }}>
   {#each options as o, i (o.id)}
-    <li class="c{i}">
+    <li class={[`c${i}`, { good: o.id === correct }]}>
       <div class="line">
         <b aria-hidden="true">{o.letter}</b>
-        <span class="label"><span dir="auto">{o.label}</span>{#if o.id === mine}<small>✓ {t('yourAnswer')}</small>{/if}</span>
+        <span class="label"><span dir="auto">{o.label}</span>{#if o.id === correct}<small class="right">✓ {t('correct')}</small>{/if}{#if o.id === mine}<small>{correct ? '' : '✓ '}{t('yourAnswer')}</small>{/if}</span>
         <strong>{percent[i]}%</strong>
       </div>
       <div class="track"><div class="bar" style:--p={(percent[i] ?? 0) / 100}></div></div>
@@ -70,6 +70,16 @@
   }
   .colourful .bar {
     background: var(--c);
+  }
+  .marked .bar {
+    background: var(--line);
+  }
+  .marked .good .bar {
+    background: var(--ok);
+  }
+  .right {
+    color: var(--ok);
+    font-weight: 700;
   }
   :global([dir='rtl']) .bar {
     transform-origin: right;

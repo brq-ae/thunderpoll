@@ -193,7 +193,8 @@ func TestCrowd(t *testing.T) {
 	const phones = 300
 	srv, _ := running(t)
 	_, do := signIn(t, srv.URL)
-	first := do("")
+	// A quiz later on means that everyone gets a name while joining.
+	first := do(`{"do":"add","kind":"quiz","question":"2 + 2?","options":["3","4","5"],"correct":1}`)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
@@ -201,6 +202,7 @@ func TestCrowd(t *testing.T) {
 		phase string
 		at    time.Time
 		s     live.State
+		score int
 	}
 	var all [phones]chan news
 	var people [phones]browser
@@ -256,9 +258,15 @@ func TestCrowd(t *testing.T) {
 				if !ok {
 					continue
 				}
-				var s live.State
-				if json.Unmarshal([]byte(`{"v"`+data), &s) == nil {
-					all[i] <- news{s.Phase, time.Now(), s}
+				var s struct {
+					live.State
+					Me struct {
+						Name  string
+						Total int
+					}
+				}
+				if json.Unmarshal([]byte(`{"v"`+data), &s) == nil && s.Me.Name != "" {
+					all[i] <- news{s.Phase, time.Now(), s.State, s.Me.Total}
 				}
 			}
 		}()
@@ -290,7 +298,7 @@ func TestCrowd(t *testing.T) {
 	each(func(i int) error {
 		o := options[i%len(options)].ID
 		code, body, err := people[i].read("POST", "/p/"+first.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"option":%d,"seq":1}`, poll, o))
-		if err != nil || code != 200 || !strings.Contains(body, fmt.Sprintf(`"option":%d,"seq":1,"open":true`, o)) {
+		if err != nil || code != 200 || !strings.Contains(body, fmt.Sprintf(`"option":%d,"seq":1,"text":"","open":true`, o)) {
 			return fmt.Errorf("vote = %d %s %v", code, body, err)
 		}
 		return nil
@@ -313,6 +321,85 @@ func TestCrowd(t *testing.T) {
 	}
 	if joined > 20*time.Second || opened > 3*time.Second || voted > 10*time.Second || shown > 4*time.Second {
 		t.Error("too slow")
+	}
+
+	quiz := first.Polls[len(first.Polls)-1].ID
+	do(fmt.Sprintf(`{"do":"start","poll":%d}`, quiz))
+	slowest("reading", time.Now())
+	options = do(fmt.Sprintf(`{"do":"go","poll":%d}`, quiz)).Poll.Options
+	slowest("open", time.Now())
+	each(func(i int) error {
+		_, _, err := people[i].read("POST", "/p/"+first.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"option":%d,"seq":1}`, quiz, options[i%3].ID))
+		return err
+	})
+	pressed = time.Now()
+	end = do(fmt.Sprintf(`{"do":"show","poll":%d}`, quiz))
+	each(func(i int) error {
+		n, err := wait(i, "shown")
+		if err == nil && (n.score > 0) != (i%3 == 1) {
+			err = fmt.Errorf("has %d points", n.score)
+		}
+		return err
+	})
+	scored := time.Since(pressed)
+	t.Logf("quiz: every phone knew its points in %v", scored.Round(time.Millisecond))
+	if *end.Poll.Right != phones/3 || len(end.Top) < 5 || len(end.Top) > 8 || scored > 4*time.Second {
+		t.Errorf("right = %d, top = %v, after %v", *end.Poll.Right, end.Top, scored)
+	}
+}
+
+func TestQuizOverTheWeb(t *testing.T) {
+	srv, _ := running(t)
+	_, do := signIn(t, srv.URL)
+	s := do(`{"do":"add","kind":"typed","question":"Capital of Egypt?","options":["Cairo"," ","القاهرة"],"seconds":1}`)
+	s = do(`{"do":"add","kind":"quiz","question":"2 + 2?","options":["","3","4"],"correct":2,"strict":true,"seconds":60}`)
+	typed, choice := s.Polls[3], s.Polls[4]
+	if !typed.Complete || len(typed.Options) != 2 || typed.Seconds != 30 || choice.Correct != 1 || choice.Seconds != 60 || !choice.Strict {
+		t.Fatalf("saved as %+v and %+v", typed, choice)
+	}
+	if s = do(`{"do":"add","kind":"quiz","question":"No answer marked","options":["a","b"]}`); s.Polls[5].Complete {
+		t.Error("a quiz question without a right answer can be started")
+	}
+	phone := newBrowser(srv.URL)
+	_, page, _ := phone.read("GET", "/"+s.Code, "", "")
+	if !strings.Contains(page, `"me":{"name":"`) || strings.Contains(page, "Cairo") {
+		t.Errorf("page = %s", page)
+	}
+	post := func(path, body string) (int, string) {
+		t.Helper()
+		code, body, err := phone.read("POST", "/p/"+s.Code+"/"+path, "application/json", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code, body
+	}
+	if code, body := post("name", `{"name":"  Sara   Ali "}`); code != 200 || !strings.Contains(body, `"name":"Sara Ali"`) {
+		t.Errorf("name = %d %s", code, body)
+	}
+	if code, body := post("name", `{}`); code != 200 || strings.Contains(body, "Sara") {
+		t.Errorf("another name = %d %s", code, body)
+	}
+	for _, bad := range []string{strings.Repeat("a", 21), "a\u0000b", "a\u202eb", " "} {
+		if code, body := post("name", `{"name":"`+bad+`"}`); code != 400 || body != "badName" {
+			t.Errorf("name %q = %d %s", bad, code, body)
+		}
+	}
+	if code, body := post("more", ``); code != 200 || !strings.Contains(body, `"more":true`) {
+		t.Errorf("more time = %d %s", code, body)
+	}
+	do(fmt.Sprintf(`{"do":"start","poll":%d}`, typed.ID))
+	do(fmt.Sprintf(`{"do":"go","poll":%d}`, typed.ID))
+	if _, page, _ := phone.read("GET", "/"+s.Code, "", ""); strings.Contains(page, "Cairo") || strings.Contains(page, "<form") {
+		t.Errorf("typed question page = %s", page)
+	}
+	if code, body := post("vote", fmt.Sprintf(`{"poll":%d,"seq":1,"text":" cairo. "}`, typed.ID)); code != 200 || !strings.Contains(body, `"text":"cairo."`) {
+		t.Errorf("typed answer = %d %s", code, body)
+	}
+	if code, _ := post("vote", fmt.Sprintf(`{"poll":%d,"seq":2,"text":"%s"}`, typed.ID, strings.Repeat("a", 61))); code != 400 {
+		t.Errorf("a very long answer = %d", code)
+	}
+	if s = do(fmt.Sprintf(`{"do":"show","poll":%d}`, typed.ID)); *s.Poll.Right != 1 || len(s.Top) != 1 {
+		t.Errorf("shown = %+v", s)
 	}
 }
 

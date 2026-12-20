@@ -2,6 +2,15 @@
 
 Every release is listed here, newest first.
 
+## v0.6.0 "Game On", 2026-12-20
+
+- Quiz questions, with a timer and points for being right and fast. People choose an answer or type it.
+- A leaderboard whenever you want one, and a podium at the end.
+- Everyone gets a made-up name, which they can change. You see the top names first and can replace any of them.
+- "More time" for anyone who needs it, and strict quizzes that close when the time is up.
+- A wrong answer can be put right afterwards: choose another, accept one more, or don't count the question. The scores follow.
+- The app deletes its own backups after 30 days.
+
 ## v0.5.2 "Plain Words", 2026-12-20
 
 - A privacy page in plain words, in English and Arabic, linked from the front page, the join page and the host pages.

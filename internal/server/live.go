@@ -56,7 +56,13 @@ func (a *app) stream(w http.ResponseWriter, r *http.Request, e *live.Event, role
 		var err error
 		select {
 		case <-sub.C:
-			err = send("event: state\ndata: %s\n\n", e.State(role))
+			state := ""
+			if role == live.Phone {
+				state = e.PhoneState(string(who))
+			} else {
+				state = e.State(role)
+			}
+			err = send("event: state\ndata: %s\n\n", state)
 		case <-tick.C:
 			err = send("event: beat\ndata: 1\n\n")
 		case <-r.Context().Done():
@@ -73,8 +79,8 @@ func (a *app) stream(w http.ResponseWriter, r *http.Request, e *live.Event, role
 // you is this phone's own saved answer to the current question.
 func (a *app) you(r *http.Request, e *live.Event, who []byte) (string, error) {
 	poll := e.Current()
-	option, seq, err := a.st.Choice(r.Context(), poll, who)
-	return fmt.Sprintf(`{"poll":%d,"option":%d,"seq":%d}`, poll, option, seq), err
+	got, err := a.st.Choice(r.Context(), poll, who)
+	return fmt.Sprintf(`{"poll":%d,"option":%d,"seq":%d,"text":%s}`, poll, got.Option, got.Seq, quoted(got.Text)), err
 }
 
 // participant returns the random code this phone uses in one event. Each event
@@ -123,7 +129,7 @@ func (a *app) phoneState(w http.ResponseWriter, r *http.Request, e *live.Event, 
 		return
 	}
 	e.Seen(string(who))
-	reply(w, fmt.Sprintf(`{"state":%s,"you":%s}`, e.State(live.Phone), you))
+	reply(w, fmt.Sprintf(`{"state":%s,"you":%s}`, e.PhoneState(string(who)), you))
 }
 
 func (a *app) vote(w http.ResponseWriter, r *http.Request, e *live.Event, who []byte) {
@@ -136,12 +142,22 @@ func (a *app) vote(w http.ResponseWriter, r *http.Request, e *live.Event, who []
 		v.Option, _ = strconv.ParseInt(r.FormValue("option"), 10, 64)
 		v.Seq = time.Now().UnixMilli()
 	} else {
-		var in struct{ Poll, Option, Seq int64 }
+		var in struct {
+			Poll, Option, Seq int64
+			Text              string
+		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, "unreadable answer", http.StatusBadRequest)
 			return
 		}
 		v.Poll, v.Option, v.Seq = in.Poll, in.Option, in.Seq
+		if in.Text != "" {
+			var ok bool
+			if v.Text, ok = words(in.Text, 60); !ok {
+				http.Error(w, "unreadable answer", http.StatusBadRequest)
+				return
+			}
+		}
 	}
 	saved, err := e.Vote(r.Context(), v)
 	if err != nil {
@@ -152,7 +168,41 @@ func (a *app) vote(w http.ResponseWriter, r *http.Request, e *live.Event, who []
 		http.Redirect(w, r, "/"+e.Code(), http.StatusSeeOther)
 		return
 	}
-	reply(w, fmt.Sprintf(`{"poll":%d,"option":%d,"seq":%d,"open":%t}`, v.Poll, saved.Option, saved.Seq, saved.Open))
+	reply(w, fmt.Sprintf(`{"poll":%d,"option":%d,"seq":%d,"text":%s,"open":%t}`, v.Poll, saved.Option, saved.Seq, quoted(saved.Text), saved.Open))
+}
+
+// name gives a player the name they typed, or another random one.
+func (a *app) name(w http.ResponseWriter, r *http.Request, e *live.Event, who []byte) {
+	var in struct{ Name string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
+		refuse(w, http.StatusBadRequest, "badName")
+		return
+	}
+	name := ""
+	if in.Name != "" {
+		var ok bool
+		if name, ok = words(in.Name, 20); !ok {
+			refuse(w, http.StatusBadRequest, "badName")
+			return
+		}
+	}
+	if err := e.Name(r.Context(), string(who), name); errors.Is(err, live.ErrTaken) {
+		refuse(w, http.StatusConflict, "takenName")
+	} else if errors.Is(err, live.ErrNotNow) {
+		refuse(w, http.StatusConflict, "fixedName")
+	} else if err != nil {
+		fail(w, err)
+	} else {
+		reply(w, e.PhoneState(string(who)))
+	}
+}
+
+func (a *app) more(w http.ResponseWriter, r *http.Request, e *live.Event, who []byte) {
+	if err := e.More(r.Context(), string(who)); err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, e.PhoneState(string(who)))
 }
 
 func reply(w http.ResponseWriter, body string) {

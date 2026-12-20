@@ -3,16 +3,21 @@
   import { t, type Text } from './i18n';
   import { Autosave, type Outcome } from './lib/autosave.svelte';
   import Brand from './lib/Brand.svelte';
+  import { Clock, sync } from './lib/clock.svelte';
   import Credit from './lib/Credit.svelte';
   import EventResults from './lib/EventResults.svelte';
+  import FixAnswer from './lib/FixAnswer.svelte';
   import { follow, type State } from './lib/live';
   import Questions from './lib/Questions.svelte';
   import SaveStatus from './lib/SaveStatus.svelte';
+  import TimeBar from './lib/TimeBar.svelte';
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.svelte';
 
   let { id, site, state: first }: { id: number; site: string; state: State } = $props();
 
+  // svelte-ignore state_referenced_locally
+  sync(first.now);
   // svelte-ignore state_referenced_locally
   let s = $state.raw(first);
   // svelte-ignore state_referenced_locally
@@ -21,10 +26,17 @@
   let lang = $state(first.lang ?? 'en');
   let problem = $state<Text | ''>('');
   let sure = $state(false);
+  let early = $state(false);
   let changed = 0;
 
   const polls = $derived(s.polls ?? []);
   const next = $derived(polls.find((p) => p.phase === 'ready' && p.complete));
+  const quiz = $derived(s.poll?.kind === 'quiz' || s.poll?.kind === 'typed');
+  const scores = $derived(next?.kind === 'board' || next?.kind === 'podium');
+  const busy = $derived(s.phase === 'open' || s.phase === 'reading' || s.phase === 'closing');
+  const clock = new Clock(() => quiz && s.phase === 'open');
+  const limit = $derived((s.poll?.seconds ?? 0) * 1000);
+  const left = $derived((s.poll?.startsAt ?? 0) + limit - clock.now);
   const link = $derived(`${site}/${s.code}`);
   const canReopen = $derived(!!s.endedAt && Date.now() / 1000 - s.endedAt < 24 * 3600);
 
@@ -34,7 +46,7 @@
     if (got.v < s.v) return;
     if (got.phase !== s.phase || got.poll?.id !== s.poll?.id) {
       changed = Date.now();
-      sure = false;
+      sure = early = false;
     }
     s = got;
   }
@@ -69,6 +81,14 @@
   // would do something the host never asked for.
   function press(order: object) {
     if (Date.now() - changed > 700) act(order);
+  }
+
+  // Someone may still be answering a quiz question, so ask once.
+  const unsure = $derived(quiz && (s.answered ?? 0) < (s.people ?? 0));
+  const warned = $derived(early && unsure);
+  function show() {
+    if (unsure && !early) early = true;
+    else press({ do: 'show', poll: s.poll?.id });
   }
 
   const naming = new Autosave(() => act({ do: 'rename', title, lang }));
@@ -155,22 +175,44 @@
       <h1 dir="auto">{s.title}</h1>
       <section class="now" aria-label={t('now')}>
         <p class="quiet">{t('now')}</p>
-        <h2 dir="auto">{s.poll?.question ?? t('waitingRoom')}</h2>
-        <p>{t('people')}: <strong>{s.people}</strong>{#if s.poll}{' · '}{t('answered')}: <strong>{s.answered}</strong>{/if}</p>
+        <h2 dir="auto">{s.poll ? s.poll.question || t(s.poll.kind === 'podium' ? 'podium' : 'leaderboard') : t('waitingRoom')}</h2>
+        <p>{t('people')}: <strong>{s.people}</strong>{#if s.poll && s.poll.kind !== 'board' && s.poll.kind !== 'podium'}{' · '}{t('answered')}: <strong>{s.answered}</strong>{/if}</p>
+        {#if s.phase === 'reading'}<p>{t('readingNow')}</p>{/if}
+        {#if quiz && s.phase === 'open'}<TimeBar {left} of={limit} />{/if}
+        {#if s.poll?.cancelled}<p>{t('notCounted')}</p>{:else if s.poll?.right !== undefined}<p>{t('gotRight')}: <strong>{s.poll.right}</strong></p>{/if}
       </section>
 
-      {#if s.phase === 'open' && s.poll}
-        <button class="main" onclick={() => press({ do: 'show', poll: s.poll?.id })}>{t('showResults')}</button>
+      {#if !busy && scores && s.top}
+        <section class="top" aria-labelledby="top">
+          <h2 id="top">{t('checkNames')}</h2>
+          <ol>
+            {#each s.top as p (p.id)}
+              <li value={p.place}><span><bdi>{p.name}</bdi> · {p.score}</span><button onclick={() => act({ do: 'replace', player: p.id })} aria-label="{t('replaceName')}: {p.name}">{t('replaceName')}</button></li>
+            {/each}
+          </ol>
+        </section>
+      {/if}
+
+      {#if s.phase === 'reading' && s.poll}
+        <button class="main" onclick={() => press({ do: 'go', poll: s.poll?.id })}>{t('showAnswersNow')}</button>
+        <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
+      {:else if s.phase === 'open' && s.poll}
+        <p class="early" role="alert">{warned ? t('tooEarly') : ''}</p>
+        <button class="main" onclick={show}>{t(warned ? 'showAnyway' : quiz ? 'showAnswer' : 'showResults')}</button>
         <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
       {:else if s.phase === 'closing'}
         <button class="main" aria-disabled="true">{t('collecting')}</button>
       {:else}
         {#if next}
-          <button class="main" onclick={() => press({ do: 'start', poll: next.id })}>{t('start')}: <span dir="auto">{next.question}</span></button>
+          <button class="main" onclick={() => press({ do: 'start', poll: next.id })}>{#if scores}{t(next.kind === 'podium' ? 'showPodium' : 'showBoard')}{:else}{t('start')}: <span dir="auto">{next.question}</span>{/if}</button>
         {:else}
           <p>{t('lastQuestion')}</p>
         {/if}
-        {#if s.poll && s.phase === 'shown'}
+        {#if quiz && s.poll}
+          {#if !s.poll.cancelled && !s.poll.final}{#key s.poll.id}<FixAnswer poll={s.poll} given={s.given} {act} />{/key}{/if}
+        {:else if s.poll?.kind}
+          <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('takeOff')}</button>
+        {:else if s.poll && s.phase === 'shown'}
           <button onclick={() => press({ do: 'hide', poll: s.poll?.id })}>{t('hideResults')}</button>
         {:else if s.poll && s.phase === 'hidden'}
           <button onclick={() => press({ do: 'show', poll: s.poll?.id })}>{t('showAgain')}</button>
@@ -268,6 +310,23 @@
     padding: 1rem;
     border: 2px dashed var(--acc);
     border-radius: 1rem;
+  }
+  .early:empty {
+    display: none;
+  }
+  .early {
+    font-weight: 600;
+  }
+  .top ol {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding-inline-start: 1.5rem;
+  }
+  .top li span {
+    display: inline-block;
+    margin-inline-end: 0.75rem;
+    overflow-wrap: anywhere;
   }
   .now {
     padding: 1rem;

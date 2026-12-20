@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from '../i18n';
-  import type { Act, Listed } from './live';
+  import type { Act, Kind, Listed } from './live';
   import QuestionCard from './QuestionCard.svelte';
   import { toast } from './toast.svelte';
 
@@ -11,17 +11,29 @@
   // Only questions that were not asked yet can change places.
   const firstReady = $derived(polls.findIndex((p) => p.phase === 'ready'));
 
-  async function add() {
+  const hasQuiz = $derived(polls.some((p) => p.kind));
+  const label = (p: Listed) => p.question || t(p.kind === 'podium' ? 'podium' : p.kind === 'board' ? 'leaderboard' : 'noQuestion');
+
+  // A quiz ends with its podium, so new quiz steps go in front of it.
+  async function addQuiz(kind: Kind) {
+    const last = polls.map((p) => p.kind === 'podium' && p.phase === 'ready').lastIndexOf(true);
+    const like = polls.filter((p) => p.kind === 'quiz' || p.kind === 'typed').at(-1);
+    const first = !hasQuiz;
+    await add({ kind, seconds: like?.seconds ?? 30, strict: like?.strict ?? false, ...(kind !== 'podium' && last >= 0 && { at: last }) });
+    if (first) await act({ do: 'add', kind: 'podium' });
+  }
+
+  async function add(more: object = {}) {
     if (busy) return;
     busy = true;
     const before = new Set(polls.map((p) => p.id));
-    if ((await act({ do: 'add', question: '', options: [] })) === 'ok') open = polls.find((p) => !before.has(p.id))?.id ?? 0;
+    if ((await act({ do: 'add', question: '', options: [], ...more })) === 'ok') open = polls.find((p) => !before.has(p.id))?.id ?? 0;
     busy = false;
   }
 
   async function remove(p: Listed, at: number) {
     if ((await act({ do: 'remove', poll: p.id })) !== 'ok') return;
-    toast.show(t('questionRemoved'), () => act({ do: 'add', question: p.question, options: p.options, live: p.live, at }));
+    toast.show(t('questionRemoved'), () => act({ do: 'add', question: p.question, options: p.options, live: p.live, kind: p.kind, correct: p.correct, seconds: p.seconds, strict: p.strict, at }));
   }
 
   function move(p: Listed, at: number) {
@@ -37,20 +49,34 @@
         {#if p.phase === 'ready'}
           <QuestionCard {p} {act} number={i + 1} first={i === firstReady} last={i === polls.length - 1} open={open === p.id} toggle={() => (open = open === p.id ? 0 : p.id)} move={(by) => move(p, i + by)} remove={() => remove(p, i)} />
         {:else}
-          <li><strong><span class="quiet">{i + 1}.</span> <span dir="auto">{p.question}</span></strong> <span class="quiet small">{p.phase === 'open' ? t('openNow') : t('asked')}</span></li>
+          <li><strong><span class="quiet">{i + 1}.</span> <span dir="auto">{label(p)}</span></strong> <span class="quiet small">{p.phase === 'open' ? t('openNow') : t('asked')}</span></li>
         {/if}
       {/each}
     </ol>
   {:else}
     <p class="quiet">{t('noQuestions')}</p>
   {/if}
-  <button onclick={add}>+ {t('addQuestion')}</button>
+  <button onclick={() => add()}>+ {t('addQuestion')}</button>
+  <div class="adds">
+    <button onclick={() => addQuiz('quiz')}>+ {t('addQuiz')}</button>
+    <button onclick={() => addQuiz('typed')}>+ {t('addTyped')}</button>
+    {#if hasQuiz}
+      <button onclick={() => addQuiz('board')}>+ {t('leaderboard')}</button>
+      {#if !polls.some((p) => p.kind === 'podium' && p.phase === 'ready')}<button onclick={() => addQuiz('podium')}>+ {t('podium')}</button>{/if}
+    {/if}
+  </div>
+  {#if hasQuiz}<p class="quiet">{t('quizHelp')}</p>{/if}
 </section>
 
 <style>
   section {
     display: grid;
     gap: 0.75rem;
+  }
+  .adds {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem;
   }
   h2,
   p {

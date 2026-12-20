@@ -12,13 +12,18 @@
   // Always one empty line at the end, so there is never an "add" button to find.
   const lines = (list: string[]) => {
     const full = [...list];
-    while (full.length < 2 || (full.length < MOST && full.at(-1) !== '')) full.push('');
+    while (full.length < (p.kind === 'typed' ? 1 : 2) || (full.length < MOST && full.at(-1) !== '')) full.push('');
     return full;
   };
 
   let question = $state('');
   let options = $state<string[]>([]);
   let live = $state(false);
+  let correct = $state(-1);
+  let seconds = $state(30);
+  let strict = $state(false);
+  const board = $derived(p.kind === 'board' || p.kind === 'podium');
+  const name = $derived(p.question || t(p.kind === 'podium' ? 'podium' : p.kind === 'board' ? 'leaderboard' : 'noQuestion'));
   let was = false;
 
   // Take the saved words when opening; while open, what is typed here wins.
@@ -27,11 +32,14 @@
       question = p.question;
       options = lines(p.options);
       live = p.live;
+      correct = p.correct;
+      seconds = p.seconds ?? 30;
+      strict = p.strict ?? false;
     }
     was = open;
   });
 
-  const save = new Autosave(() => act({ do: 'edit', poll: p.id, question, options: [...options], live }));
+  const save = new Autosave(() => act({ do: 'edit', poll: p.id, question, options: [...options], live, kind: p.kind, correct, seconds, strict }));
 
   function typed() {
     leaving = false;
@@ -56,34 +64,47 @@
 </script>
 
 <li>
-  {#if open}
+  {#if open && !board}
     <div class="form" onfocusout={save.flush}>
       <label for="q{p.id}">{t('question')} {number}</label>
       <!-- svelte-ignore a11y_autofocus -->
       <input id="q{p.id}" bind:value={question} oninput={typed} maxlength="200" dir="auto" autofocus />
       {#each options as _, i}
-        <label for="q{p.id}o{i}">{t('answer')} {i + 1}{i > 1 ? ` (${t('optional')})` : ''}</label>
+        <label for="q{p.id}o{i}">{t(p.kind === 'typed' ? 'acceptedAnswer' : 'answer')} {i + 1}{i > (p.kind === 'typed' ? 0 : 1) ? ` (${t('optional')})` : ''}</label>
         <input id="q{p.id}o{i}" bind:value={options[i]} oninput={typed} maxlength="100" dir="auto" />
+        {#if p.kind === 'quiz' && options[i]?.trim()}
+          <label class="check"><input type="radio" name="right{p.id}" value={i} bind:group={correct} onchange={typed} /> {t('thisIsRight')}</label>
+        {/if}
       {/each}
-      <label class="check"><input type="checkbox" bind:checked={live} onchange={typed} /> {t('liveHelp')}</label>
+      {#if p.kind}
+        {#if p.kind === 'typed'}<p class="quiet">{t('typedHelp')}</p>{/if}
+        <label for="q{p.id}time">{t('timeToAnswer')}</label>
+        <select id="q{p.id}time" bind:value={seconds} onchange={typed}>
+          {#each [...new Set([10, 20, 30, 60, 90, 120, 180, 300, seconds])].sort((a, b) => a - b) as n}<option value={n}>{n}</option>{/each}
+        </select>
+        <label class="check"><input type="checkbox" bind:checked={strict} onchange={typed} /> {t('strictHelp')}</label>
+      {:else}
+        <label class="check"><input type="checkbox" bind:checked={live} onchange={typed} /> {t('liveHelp')}</label>
+      {/if}
       <SaveStatus {save} refused="questionRefused" />
       <button onclick={done}>{t('done')}</button>
     </div>
   {:else}
     <div class="what">
-      <strong><span class="quiet">{number}.</span> <span dir="auto">{p.question || t('noQuestion')}</span></strong>
-      {#if p.complete}
-        <span class="quiet" dir="auto">{p.options.join(' · ')}</span>
-      {:else}
-        <span class="problem">{t('unfinished')}</span>
+      <strong><span class="quiet">{number}.</span> <span dir="auto">{name}</span></strong>
+      {#if !p.complete}
+        <span class="problem">{t(p.kind === 'quiz' ? 'unfinishedQuiz' : p.kind === 'typed' ? 'unfinishedTyped' : 'unfinished')}</span>
+      {:else if !board}
+        <span class="quiet" dir="auto">{p.options.map((o, i) => (i === p.correct && p.kind === 'quiz' ? `✓ ${o}` : o)).join(' · ')}</span>
       {/if}
+      {#if p.kind && !board}<span class="quiet">{t('quiz')} · {t('timeToAnswer')}: {p.seconds}{p.strict ? ` · ${t('strict')}` : ''}</span>{/if}
       {#if p.live}<span class="quiet">{t('liveResults')}</span>{/if}
     </div>
     <div class="do">
-      <button onclick={toggle} aria-label="{t('edit')}: {p.question}">{t('edit')}</button>
-      <button onclick={() => move(-1)} aria-disabled={first ? 'true' : undefined} aria-label="{t('moveUp')}: {p.question}">↑</button>
-      <button onclick={() => move(1)} aria-disabled={last ? 'true' : undefined} aria-label="{t('moveDown')}: {p.question}">↓</button>
-      <button class="danger" onclick={remove} aria-label="{t('remove')}: {p.question}">{t('remove')}</button>
+      {#if !board}<button onclick={toggle} aria-label="{t('edit')}: {name}">{t('edit')}</button>{/if}
+      <button onclick={() => move(-1)} aria-disabled={first ? 'true' : undefined} aria-label="{t('moveUp')}: {name}">↑</button>
+      <button onclick={() => move(1)} aria-disabled={last ? 'true' : undefined} aria-label="{t('moveDown')}: {name}">↓</button>
+      <button class="danger" onclick={remove} aria-label="{t('remove')}: {name}">{t('remove')}</button>
     </div>
   {/if}
 </li>
@@ -122,7 +143,24 @@
     gap: 0.75rem;
     min-height: 2.75rem;
   }
-  .check input {
+  select {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--card);
+    font: inherit;
+    color: inherit;
+  }
+  p {
+    margin: 0;
+  }
+  .check input:not([type='checkbox']) {
+    min-height: 0;
+    padding: 0;
+  }
+  .check input,
+  .check input:not([type='checkbox']) {
     flex: none;
     width: 1.5rem;
     height: 1.5rem;
