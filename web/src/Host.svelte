@@ -1,15 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { other, t, type Text } from './i18n';
+  import Account from './lib/Account.svelte';
   import Credit from './lib/Credit.svelte';
+  import Door from './lib/Door.svelte';
   import { follow, type Listed, type State } from './lib/live';
 
-  let { id, site, state: first }: { id?: number; site?: string; state?: State } = $props();
+  type Props = { setup?: boolean; id?: number; site?: string; username?: string; state?: State };
+  let { setup = false, id, site, username = '', state: first }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let s = $state.raw(first);
   let problem = $state<Text | ''>('');
-  let code = $state('');
   let copied = $state(false);
   let sure = $state(false);
   let question = $state('');
@@ -19,6 +21,7 @@
   let changed = 0;
 
   const next = $derived(s?.polls?.find((p) => p.phase === 'ready'));
+  const heading = $derived(s?.title ?? t(setup ? 'signUpTitle' : 'signInTitle'));
   const link = $derived(`${site}/${s?.code}`);
 
   onMount(() => (id ? follow(`/host/events/${id}`, { state: apply }) : undefined));
@@ -60,13 +63,6 @@
     if (Date.now() - changed > 700) act(order);
   }
 
-  async function enter(e: SubmitEvent) {
-    e.preventDefault();
-    const res = await send('/host/enter', new URLSearchParams({ code }));
-    if (res?.ok) location.reload();
-    else if (res) problem = res.status === 403 ? 'wrongCode' : 'noConnection';
-  }
-
   async function add(e: SubmitEvent) {
     e.preventDefault();
     if (await act({ do: 'add', question, options: answers, live })) {
@@ -90,21 +86,16 @@
   const label = (p: Listed) => t(p.phase === 'ready' ? 'ready' : p.phase === 'open' ? 'openNow' : 'done');
 </script>
 
-<svelte:head><title>{t('hostTitle')}</title></svelte:head>
+<svelte:head><title>{s ? t('hostTitle') : heading}</title></svelte:head>
 
 <div class="page">
   <header>
-    <h1 dir="auto">{s?.title ?? t('hostTitle')}</h1>
+    <h1 dir="auto">{heading}</h1>
     <a href="/host?lang={other}" lang={other} hreflang={other}>{t('otherLanguage')}</a>
   </header>
   <main>
     {#if !s}
-      <form onsubmit={enter}>
-        <label for="code">{t('hostCode')}</label>
-        <input id="code" bind:value={code} autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr" required aria-describedby="help" />
-        <p class="quiet" id="help">{t('hostCodeHelp')}</p>
-        <button class="main">{t('enter')}</button>
-      </form>
+      <Door {setup} />
     {:else}
       <section class="now" aria-label={t('now')}>
         <p class="quiet">{t('now')}</p>
@@ -163,8 +154,10 @@
         <button onclick={fresh}>{sure ? t('freshConfirm') : t('fresh')}</button>
         <p class="quiet">{t('freshHelp')}</p>
       </section>
+
+      <Account {username} />
+      <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
     {/if}
-    <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
   </main>
   <Credit />
 </div>

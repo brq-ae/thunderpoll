@@ -2,7 +2,7 @@
 
 Live polls, quizzes and questions for any audience, on your own server. English and Arabic.
 
-**Early development.** You can run a trial event with live polls: phones join by QR code or number, the host runs the questions, and a big screen shows them. Accounts, saved events, word clouds, quizzes and audience questions come later.
+**Early development.** You can run a trial event with live polls: phones join by QR code or number, the host runs the questions, and a big screen shows them. Saved events, more hosts, word clouds, quizzes and audience questions come later.
 
 ## Build and check
 
@@ -11,7 +11,7 @@ You need Go 1.27 and Node 26.
 ```sh
 (cd web && npm ci && npx playwright install chromium)
 scripts/check.sh
-DEV=true bin/thunderpoll     # then open http://localhost:12103/host, code DEVE-LOPM-ENT2
+DEV=true bin/thunderpoll     # then open http://localhost:12103/host#DEVE-LOPM-ENT2
 ```
 
 ## Run in Docker behind a proxy or tunnel
@@ -22,12 +22,18 @@ Change `DOMAIN` in `compose.proxy.yml`, then:
 docker compose -f compose.proxy.yml up -d --build
 ```
 
-Point your proxy or tunnel at port 12103. To run the trial event, open `/host` on your web address and enter the host code from the log:
+Point your proxy or tunnel at port 12103. The first time, the log shows a link. Open it to choose your username and password:
 
 ```sh
 docker compose -f compose.proxy.yml logs app
 ```
  Automatic HTTPS without a proxy comes later; see the [build plan](docs/build-plan.md).
+
+After that, sign in at `/host`. If you forget your password, run this on the server:
+
+```sh
+docker compose -f compose.proxy.yml exec app /thunderpoll reset-password YOUR-USERNAME
+```
 
 ## Decisions
 

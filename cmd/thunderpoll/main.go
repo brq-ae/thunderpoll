@@ -21,7 +21,7 @@ import (
 )
 
 // version matches the newest release in CHANGELOG.md and its Git tag.
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -38,8 +38,13 @@ func run(args []string) error {
 			return nil
 		case "healthcheck":
 			return healthcheck()
+		case "reset-password":
+			if len(args) != 2 {
+				return errors.New("use: reset-password USERNAME")
+			}
+			return resetPassword(args[1])
 		default:
-			return fmt.Errorf("unknown command %q (use version or healthcheck)", args[0])
+			return fmt.Errorf("unknown command %q (use version, healthcheck or reset-password)", args[0])
 		}
 	}
 	cfg, err := config.Load(os.Getenv)
@@ -60,12 +65,12 @@ func run(args []string) error {
 	}
 	defer st.Close()
 
-	hostCode := "DEVE-LOPM-ENT2" // DEV only listens on this machine
+	setupCode := "DEVE-LOPM-ENT2" // DEV only listens on this machine
 	if !cfg.Dev {
-		hostCode = server.NewHostCode()
+		setupCode = server.NewSetupCode()
 	}
 	stopping := make(chan struct{})
-	handler, err := server.New(cfg, st, live.NewManager(st), hostCode, web.Dist(), stopping)
+	handler, err := server.New(cfg, st, live.NewManager(st), setupCode, web.Dist(), stopping)
 	if err != nil {
 		return err
 	}
@@ -79,7 +84,12 @@ func run(args []string) error {
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	slog.Info("Thunderpoll is running", "version", version, "address", cfg.URL(), "listening", ln.Addr().String())
-	slog.Info("To run the event, open the host page and enter this code", "page", cfg.URL()+"/host", "code", hostCode)
+	if done, err := st.HasUsers(ctx); err != nil {
+		return err
+	} else if !done {
+		// The part after # stays in the browser, so it never reaches a proxy's log.
+		slog.Info("Open this link to create your account", "link", cfg.URL()+"/host#"+setupCode)
+	}
 
 	select {
 	case err := <-failed:
@@ -92,6 +102,30 @@ func run(args []string) error {
 	if err := srv.Shutdown(closing); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+	return nil
+}
+
+func resetPassword(username string) error {
+	dir := os.Getenv("DATA_DIR")
+	if dir == "" {
+		dir = "data"
+	}
+	if os.Getenv("THUNDERPOLL_CONTAINER") == "1" {
+		if err := dropPrivileges(dir); err != nil {
+			return err
+		}
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	password, err := server.ResetPassword(ctx, st, username)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("New password: %s\nSign in with it, then change it under Account.\n", password)
 	return nil
 }
 

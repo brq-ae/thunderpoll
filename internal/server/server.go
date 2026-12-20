@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"thunderpoll/internal/account"
 	"thunderpoll/internal/config"
 	"thunderpoll/internal/live"
 	"thunderpoll/internal/store"
@@ -28,24 +29,26 @@ type asset struct {
 }
 
 type app struct {
-	cfg      config.Config
-	st       *store.Store
-	live     *live.Manager
-	hostCode string
-	stopping <-chan struct{} // closed when live channels must end
-	assets   map[string]asset
-	pages    map[string][]byte
+	cfg          config.Config
+	st           *store.Store
+	live         *live.Manager
+	setupCode    string
+	deviceSecret string
+	tries        account.Tries
+	stopping     <-chan struct{} // closed when live channels must end
+	assets       map[string]asset
+	pages        map[string][]byte
 }
 
 const htmlTag = `<html lang="en" dir="ltr">`
 
 // New builds the whole site. Live channels end when stopping is closed.
-func New(cfg config.Config, st *store.Store, events *live.Manager, hostCode string, dist fs.FS, stopping <-chan struct{}) (http.Handler, error) {
+func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode string, dist fs.FS, stopping <-chan struct{}) (http.Handler, error) {
 	// Go does not know fonts by itself, and the container has no list of types.
 	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
 		return nil, err
 	}
-	a := &app{cfg: cfg, st: st, live: events, hostCode: hostCode, stopping: stopping, assets: map[string]asset{}, pages: map[string][]byte{}}
+	a := &app{cfg: cfg, st: st, live: events, setupCode: setupCode, stopping: stopping, assets: map[string]asset{}, pages: map[string][]byte{}}
 	for _, name := range []string{"home", "phone", "host", "screen"} {
 		page, err := fs.ReadFile(dist, name+".html")
 		if errors.Is(err, fs.ErrNotExist) {
@@ -78,6 +81,9 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, hostCode stri
 	if err != nil {
 		return nil, err
 	}
+	if a.deviceSecret, err = st.Secret(context.Background(), "device"); err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.homePage)
 	mux.HandleFunc("GET /{code}", a.phonePage)
@@ -86,7 +92,10 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, hostCode stri
 	mux.HandleFunc("POST /p/{code}/vote", a.phone(a.vote))
 	mux.HandleFunc("GET /host", a.hostPage)
 	mux.HandleFunc("GET /screen", a.screenPage)
+	mux.HandleFunc("POST /host/signup", a.signUp)
 	mux.HandleFunc("POST /host/enter", a.enter)
+	mux.HandleFunc("POST /host/leave", a.leave)
+	mux.HandleFunc("POST /host/password", a.changePassword)
 	mux.HandleFunc("GET /host/events/{id}/live", a.host(a.hostLive))
 	mux.HandleFunc("GET /host/events/{id}/state", a.host(a.hostState))
 	mux.HandleFunc("POST /host/events/{id}/do", a.host(a.act))

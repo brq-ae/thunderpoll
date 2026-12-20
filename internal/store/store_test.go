@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -43,6 +44,53 @@ func TestRealMigrationsOpenTwice(t *testing.T) {
 	}
 	if found, _ := filepath.Glob(filepath.Join(dir, "thunderpoll.db")); len(found) != 1 {
 		t.Fatal("the database is not inside the data folder")
+	}
+}
+
+// Data made by v0.1.0, which had no accounts, must survive the update.
+func TestUpdateFromTheFirstRelease(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	old := fstest.MapFS{}
+	for _, n := range []string{"0001_settings.sql", "0002_events.sql"} {
+		b, err := embedded.ReadFile("migrations/" + n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old[n] = &fstest.MapFile{Data: b}
+	}
+	s, err := open(ctx, dir, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.CreateEvent(ctx, "فعالية", "ar", []Poll{{Question: "س؟", Options: []Option{{Label: "أ"}, {Label: "ب"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.LoadEvent(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := before.Polls[0]
+	if _, err := s.db.Exec("INSERT INTO votes VALUES (?, x'01', ?, 1); INSERT INTO host_sessions VALUES (x'02', 9999999999)", p.ID, p.Options[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = Open(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	after, err := s.LoadEvent(ctx, id)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("event changed: %+v, %v", after, err)
+	}
+	if c, err := s.Counts(ctx, p.ID); err != nil || c[p.Options[1].ID] != 1 {
+		t.Fatalf("votes = %v, %v", c, err)
+	}
+	if yes, err := s.HasUsers(ctx); err != nil || yes {
+		t.Fatalf("users = %v, %v", yes, err)
+	}
+	if b, _ := filepath.Glob(filepath.Join(dir, "backups", "*.db")); len(b) != 1 {
+		t.Fatalf("backups = %v", b)
 	}
 }
 

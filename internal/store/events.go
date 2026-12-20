@@ -203,16 +203,3 @@ func (s *Store) Choice(ctx context.Context, poll int64, who []byte) (option, seq
 	}
 	return option, seq, err
 }
-
-func (s *Store) AddHostSession(ctx context.Context, token []byte, until time.Time) error {
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM host_sessions WHERE expires_at < ?", time.Now().Unix()); err != nil {
-		return err
-	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO host_sessions (token, expires_at) VALUES (?, ?)", token, until.Unix())
-	return err
-}
-
-func (s *Store) HostSession(ctx context.Context, token []byte) (ok bool, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM host_sessions WHERE token = ? AND expires_at > ?)", token, time.Now().Unix()).Scan(&ok)
-	return ok, err
-}

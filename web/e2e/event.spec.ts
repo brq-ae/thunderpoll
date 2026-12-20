@@ -1,18 +1,17 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import jsQR from 'jsqr';
+import { healthy, press, signIn } from './help';
+
+// Pages left open would slow down every test after them.
+test.afterEach(async ({ browser }) => {
+  await Promise.all(browser.contexts().map((c) => c.close()));
+});
 
 const words = {
-  'en-GB': { enter: 'Enter', start: /^Start:/, show: 'Show results', undo: 'Undo start', hide: 'Hide results', again: 'Show results again', in: "You're in", choose: 'Choose one answer.', saved: 'Saved', first: 'Should we move to a 4-day week?', option: 'Yes, as a trial first', other: 'No, keep five days', mine: 'Your answer', finished: 'Voting has finished.', letter: 'B' },
-  'ar-AE': { enter: 'دخول', start: /^بدء:/, show: 'عرض النتائج', undo: 'تراجع عن البدء', hide: 'إخفاء النتائج', again: 'عرض النتائج مرة أخرى', in: 'تم الانضمام', choose: 'يرجى اختيار إجابة واحدة.', saved: 'تم الحفظ', first: 'هل ننتقل إلى أسبوع عمل من أربعة أيام؟', option: 'نعم، كتجربة أولاً', other: 'لا، نبقى على خمسة أيام', mine: 'إجابتك', finished: 'انتهى التصويت.', letter: 'ب' },
+  'en-GB': { start: /^Start:/, show: 'Show results', undo: 'Undo start', hide: 'Hide results', again: 'Show results again', in: "You're in", choose: 'Choose one answer.', saved: 'Saved', first: 'Should we move to a 4-day week?', option: 'Yes, as a trial first', other: 'No, keep five days', mine: 'Your answer', finished: 'Voting has finished.', letter: 'B' },
+  'ar-AE': { start: /^بدء:/, show: 'عرض النتائج', undo: 'تراجع عن البدء', hide: 'إخفاء النتائج', again: 'عرض النتائج مرة أخرى', in: 'تم الانضمام', choose: 'يرجى اختيار إجابة واحدة.', saved: 'تم الحفظ', first: 'هل ننتقل إلى أسبوع عمل من أربعة أيام؟', option: 'نعم، كتجربة أولاً', other: 'لا، نبقى على خمسة أيام', mine: 'إجابتك', finished: 'انتهى التصويت.', letter: 'ب' },
 } as const;
 type Locale = keyof typeof words;
-
-async function healthy(page: Page, name: string) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} is too wide`).toBeLessThanOrEqual(0);
-  expect((await new AxeBuilder({ page }).analyze()).violations, name).toEqual([]);
-  await page.screenshot({ path: `test-results/shots/${name}.png` });
-}
 
 // Nothing on the big screen may cover or run off anything else.
 async function roomy(screen: Page) {
@@ -25,12 +24,6 @@ async function roomy(screen: Page) {
   expect(at.height).toBeGreaterThanOrEqual(at.end);
 }
 
-// Pages left open would slow down every test after them.
-test.afterEach(async ({ browser }) => {
-  await Promise.all(browser.contexts().map((c) => c.close()));
-});
-
-const press = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).click();
 
 // The host's big button ignores presses just after it changes; keep pressing
 // until the page has moved on, as a person would.
@@ -51,10 +44,8 @@ async function event(browser: Browser, locale: Locale, colorScheme: 'light' | 'd
   const desk = await browser.newContext({ locale, colorScheme, viewport: { width: 390, height: 844 } });
   const host = await desk.newPage();
   watch(host);
+  await signIn(desk.request);
   await host.goto('/host');
-  await host.getByRole('textbox').fill('deve lopm ent2');
-  await press(host, w.enter);
-  await expect(host.getByRole('button', { name: w.start }).or(host.getByRole('button', { name: w.show, exact: true })).or(host.getByRole('heading', { level: 2 }).first()).first()).toBeVisible();
   // Every test gets its own event.
   const id = await host.evaluate(() => JSON.parse(document.getElementById('boot')!.textContent!).id);
   expect((await desk.request.post(`/host/events/${id}/do`, { data: { do: 'fresh' }, headers: { 'Accept-Language': locale } })).status()).toBe(204);
@@ -243,15 +234,10 @@ test('the longest question still fits the big screen', async ({ browser }) => {
   }
 });
 
-test('a wrong number and a wrong host code are explained', async ({ page }) => {
+test('a wrong number is explained', async ({ page }) => {
   await page.goto('/?code=12');
   await expect(page.getByRole('alert')).toHaveText('No event uses that number. Check it and try again.');
   await page.goto('/000000');
   await expect(page.getByRole('alert')).toBeVisible();
   await healthy(page, 'en-wrong-number');
-  await page.goto('/host');
-  await page.getByRole('textbox').fill('nope');
-  await press(page, 'Enter');
-  await expect(page.getByRole('alert')).toContainText('That code is not right.');
-  await healthy(page, 'en-wrong-code');
 });

@@ -58,8 +58,8 @@ func running(t *testing.T) (*httptest.Server, chan struct{}) {
 func signIn(t *testing.T, base string) (browser, func(string) live.State) {
 	t.Helper()
 	b := newBrowser(base)
-	if code, _, err := b.read("POST", "/host/enter", "application/x-www-form-urlencoded", "code=abcd+efgh-jklm"); err != nil || code != 204 {
-		t.Fatalf("signing in = %d, %v", code, err)
+	if code, body := b.form(t, "/host/signup", "code", "abcd efgh-jklm", "username", "Samir", "password", password); code != 204 {
+		t.Fatalf("signing up = %d %s", code, body)
 	}
 	if code, _, err := b.read("GET", "/host", "", ""); err != nil || code != 200 {
 		t.Fatalf("host page = %d, %v", code, err)
@@ -92,11 +92,6 @@ func TestOnlyHostsCanRunEvents(t *testing.T) {
 			t.Errorf("%s %s = %d, %v", c.method, c.path, code, err)
 		}
 	}
-	for _, guess := range []string{"", "ABCD", "ABCD-EFGH-JKLN"} {
-		if code, _, _ := stranger.read("POST", "/host/enter", "application/x-www-form-urlencoded", "code="+guess); code != 403 {
-			t.Errorf("code %q = %d", guess, code)
-		}
-	}
 	if _, page, _ := stranger.read("GET", "/host", "", ""); strings.Contains(page, s.Code) {
 		t.Error("the host page tells strangers about the event")
 	}
@@ -107,7 +102,7 @@ func TestOnlyHostsCanRunEvents(t *testing.T) {
 
 func TestOtherSitesCannotPress(t *testing.T) {
 	h := handler(t)
-	r := httptest.NewRequest("POST", "http://quiz.example.com/host/enter", strings.NewReader("code="+testCode))
+	r := httptest.NewRequest("POST", "http://quiz.example.com/host/signup", strings.NewReader("username=evil&password=correct+horse+battery&code="+testCode))
 	r.Header.Set("X-Forwarded-Proto", "https")
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", "https://evil.example")

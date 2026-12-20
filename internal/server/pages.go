@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -56,6 +57,12 @@ func (a *app) homePage(w http.ResponseWriter, r *http.Request) {
 	a.serve(w, r, http.StatusOK, "home", a.language(r), "", `{}`)
 }
 
+// quoted writes a string as JSON that is safe inside a page.
+func quoted(s string) string {
+	b, _ := json.Marshal(s) // a string always works
+	return string(b)
+}
+
 func joinCode(s string) bool {
 	return len(s) == 6 && strings.Trim(s, "0123456789") == ""
 }
@@ -100,17 +107,22 @@ func (a *app) screenPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) privatePage(w http.ResponseWriter, r *http.Request, name string, role live.Role) {
-	ok, err := a.signedIn(r)
-	if err != nil {
+	user, err := a.signedIn(r)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		fail(w, err)
 		return
 	}
-	if !ok {
+	if err != nil {
 		if name != "host" {
 			http.Redirect(w, r, "/host", http.StatusSeeOther)
 			return
 		}
-		a.serve(w, r, http.StatusOK, "host", a.language(r), "", `{}`)
+		done, err := a.st.HasUsers(r.Context())
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		a.serve(w, r, http.StatusOK, "host", a.language(r), "", fmt.Sprintf(`{"setup":%t}`, !done))
 		return
 	}
 	e, err := a.latest(r.Context(), a.language(r))
@@ -122,5 +134,5 @@ func (a *app) privatePage(w http.ResponseWriter, r *http.Request, name string, r
 	if name == "screen" {
 		lang = e.Lang() // the room reads it, so it follows the event
 	}
-	a.serve(w, r, http.StatusOK, name, lang, "", fmt.Sprintf(`{"id":%d,"site":%q,"state":%s}`, e.ID(), a.cfg.URL(), e.State(role)))
+	a.serve(w, r, http.StatusOK, name, lang, "", fmt.Sprintf(`{"id":%d,"site":%s,"username":%s,"state":%s}`, e.ID(), quoted(a.cfg.URL()), quoted(user.Username), e.State(role)))
 }

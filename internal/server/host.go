@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,48 +17,14 @@ import (
 	"thunderpoll/internal/store"
 )
 
-// NewHostCode makes the code printed in the log at every start. It stands in
-// for host accounts until those exist.
-func NewHostCode() string {
-	t := rand.Text()
-	return t[:4] + "-" + t[4:8] + "-" + t[8:12]
-}
-
-func (a *app) signedIn(r *http.Request) (bool, error) {
-	c, err := r.Cookie("host")
-	if err != nil {
-		return false, nil
-	}
-	return a.st.HostSession(r.Context(), hash(c.Value))
-}
-
-func (a *app) enter(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	given := strings.ToUpper(strings.Join(strings.Fields(strings.ReplaceAll(r.FormValue("code"), "-", "")), ""))
-	if subtle.ConstantTimeCompare([]byte(given), []byte(strings.ReplaceAll(a.hostCode, "-", ""))) != 1 {
-		http.Error(w, "wrong code", http.StatusForbidden)
-		return
-	}
-	const keep = 30 * 24 * time.Hour
-	token := rand.Text()
-	if err := a.st.AddHostSession(r.Context(), hash(token), time.Now().Add(keep)); err != nil {
-		fail(w, err)
-		return
-	}
-	http.SetCookie(w, a.cookie("host", token, keep))
-	w.WriteHeader(http.StatusNoContent)
-}
-
 // host wraps everything only a signed-in host may reach.
 func (a *app) host(next func(http.ResponseWriter, *http.Request, *live.Event)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ok, err := a.signedIn(r)
-		if err != nil {
-			fail(w, err)
+		if _, err := a.signedIn(r); errors.Is(err, store.ErrNotFound) {
+			refuse(w, http.StatusUnauthorized, "signInFirst")
 			return
-		}
-		if !ok {
-			http.Error(w, "sign in first", http.StatusUnauthorized)
+		} else if err != nil {
+			fail(w, err)
 			return
 		}
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
