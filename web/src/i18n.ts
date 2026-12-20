@@ -153,6 +153,7 @@ const en = {
   scan: 'Scan the code, or open',
   peopleIn: 'here',
   fullScreen: 'Full screen',
+  exitFullScreen: 'Exit full screen',
 };
 
 export type Text = keyof typeof en;
@@ -314,6 +315,7 @@ const ar: Record<Text, string> = {
   scan: 'امسح الرمز أو افتح',
   peopleIn: 'في القاعة',
   fullScreen: 'ملء الشاشة',
+  exitFullScreen: 'إنهاء ملء الشاشة',
 };
 
 // The server already chose the language and wrote it on the page.

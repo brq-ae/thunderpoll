@@ -21,7 +21,7 @@ import (
 )
 
 // version matches the newest release in CHANGELOG.md and its Git tag.
-const version = "0.5.0"
+const version = "0.5.1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

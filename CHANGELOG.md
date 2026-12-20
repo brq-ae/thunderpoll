@@ -2,6 +2,10 @@
 
 Every release is listed here, newest first.
 
+## v0.5.1 "Way Out", 2026-12-20
+
+- The big screen's closing page has a small "Exit full screen" button.
+
 ## v0.5.0 "Good Company", 2026-12-20
 
 - The admin can invite other hosts with a link. Each link works for one person, for 7 days, and can be cancelled.

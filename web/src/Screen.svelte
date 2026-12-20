@@ -79,7 +79,8 @@
   {/if}
   <footer>
     {#if s.poll}<span dir="ltr">{address}</span>{:else}<span>{t('poweredBy')} Brq.ae</span>{/if}
-    {#if !full}<button onclick={() => document.documentElement.requestFullscreen()}>{t('fullScreen')}</button>{/if}
+    {#if !full}<button onclick={() => document.documentElement.requestFullscreen()}>{t('fullScreen')}</button>
+    {:else if s.phase === 'ended'}<button class="exit" onclick={() => document.exitFullscreen()}>{t('exitFullScreen')}</button>{/if}
   </footer>
 </main>
 
@@ -211,5 +212,14 @@
     font-size: max(1rem, 12px);
     background: #f1ecf7;
     color: #1a102e;
+  }
+  .exit {
+    min-height: 24px;
+    padding: 0 0.5rem;
+    border-radius: 0.5rem;
+    font-size: max(0.6rem, 11px);
+    font-weight: 400;
+    background: none;
+    color: inherit;
   }
 </style>

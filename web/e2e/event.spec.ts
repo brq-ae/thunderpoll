@@ -299,12 +299,15 @@ for (const locale of ['en-GB', 'ar-AE'] as const) {
 for (const locale of ['en-GB', 'ar-AE'] as const) {
   test(`ending an event and looking after the list, ${locale}`, async ({ browser }) => {
     const l = {
-      'en-GB': { end: 'End the event', sure: 'Press again to end it for everyone', over: 'This event has finished', thanks: 'Thank you for taking part!', again: 'Open it again', more: /^More/, copy: 'Make a copy', remove: 'Delete', undo: 'Undo', title: 'Sample event' },
-      'ar-AE': { end: 'إنهاء الفعالية', sure: 'اضغط مرة أخرى لإنهائها للجميع', over: 'انتهت الفعالية', thanks: 'شكرًا على المشاركة!', again: 'افتتاحها من جديد', more: /^المزيد/, copy: 'إنشاء نسخة', remove: 'حذف', undo: 'تراجع', title: 'فعالية تجريبية' },
+      'en-GB': { end: 'End the event', sure: 'Press again to end it for everyone', over: 'This event has finished', thanks: 'Thank you for taking part!', again: 'Open it again', full: 'Full screen', exit: 'Exit full screen', more: /^More/, copy: 'Make a copy', remove: 'Delete', undo: 'Undo', title: 'Sample event' },
+      'ar-AE': { end: 'إنهاء الفعالية', sure: 'اضغط مرة أخرى لإنهائها للجميع', over: 'انتهت الفعالية', thanks: 'شكرًا على المشاركة!', again: 'افتتاحها من جديد', full: 'ملء الشاشة', exit: 'إنهاء ملء الشاشة', more: /^المزيد/, copy: 'إنشاء نسخة', remove: 'حذف', undo: 'تراجع', title: 'فعالية تجريبية' },
     }[locale];
     const { w, id, host, join, openScreen } = await event(browser, locale);
     const lang = locale.slice(0, 2);
     const [phone, screen] = [await join(), await openScreen()];
+    const exit = screen.getByRole('button', { name: l.exit, exact: true });
+    await press(screen, l.full);
+    await expect(screen.getByRole('button')).toHaveCount(0);
     await press(host, w.start);
     await phone.getByRole('button', { name: w.option }).click();
     await expect(phone.getByText(w.saved)).toBeVisible();
@@ -318,6 +321,10 @@ for (const locale of ['en-GB', 'ar-AE'] as const) {
     await pressUntil(host, l.sure, () => expect(host.getByRole('button', { name: l.again })).toBeVisible({ timeout: 1500 }));
     await expect(phone.getByRole('heading', { name: l.over })).toBeVisible();
     await expect(screen.getByRole('heading', { name: l.thanks })).toBeVisible();
+    await healthy(screen, `${lang}-screen-over`);
+    await exit.click();
+    await expect(screen.getByRole('button', { name: l.full, exact: true })).toBeVisible();
+    await expect(exit).toHaveCount(0);
     await expect(host.getByText('100%')).toBeVisible();
     await healthy(phone, `${lang}-phone-over`);
     await healthy(host, `${lang}-host-results`);
