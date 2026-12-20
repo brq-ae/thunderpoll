@@ -17,7 +17,7 @@ import (
 // firstQuestion lets people answer before the page's code has loaded. It uses
 // the same classes as Phone.svelte, so nothing jumps when that takes over.
 var firstQuestion = template.Must(template.New("").Parse(
-	`<main class="phone"><p class="event" dir="auto">{{.Title}}</p><h1 dir="auto">{{.Poll.Question}}</h1>` +
+	`<main class="phone">{{with .Mark}}<p class="mark">{{.}}</p>{{end}}<p class="event" dir="auto">{{.Title}}</p><h1 dir="auto">{{.Poll.Question}}</h1>` +
 		`<form class="options" method="post" action="/p/{{.Code}}/vote"><input type="hidden" name="poll" value="{{.Poll.ID}}">` +
 		`{{range $i, $o := .Poll.Options}}<button class="option c{{$i}}" name="option" value="{{$o.ID}}" aria-pressed="{{eq $o.ID $.Choice}}">` +
 		`<b aria-hidden="true">{{$o.Letter}}</b><span dir="auto">{{$o.Label}}</span></button>{{end}}</form></main>`))
@@ -86,10 +86,15 @@ func (a *app) phonePage(w http.ResponseWriter, r *http.Request) {
 	var first bytes.Buffer
 	if s, open := e.Open(); open {
 		s.Code = code
+		mark := ""
+		if s.Rehearsal {
+			mark = map[string]string{"en": "Rehearsal", "ar": "تجربة"}[a.language(r)]
+		}
 		if err := firstQuestion.Execute(&first, struct {
 			live.State
 			Choice int64
-		}{s, option}); err != nil {
+			Mark   string
+		}{s, option, mark}); err != nil {
 			fail(w, err)
 			return
 		}

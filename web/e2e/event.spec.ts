@@ -251,6 +251,52 @@ test('words typed just before starting are the ones people see', async ({ browse
 });
 
 for (const locale of ['en-GB', 'ar-AE'] as const) {
+  test(`rehearsing leaves the real event untouched, ${locale}`, async ({ browser }) => {
+    const l = {
+      'en-GB': { name: 'Event name', rehearse: 'Rehearse', mark: 'Rehearsal', finish: 'Finish the rehearsal', over: 'The rehearsal has finished', more: /^More/ },
+      'ar-AE': { name: 'اسم الفعالية', rehearse: 'تجربة', mark: 'تجربة', finish: 'إنهاء التجربة', over: 'انتهت التجربة', more: /^المزيد/ },
+    }[locale];
+    const { w, id, host, code, join } = await event(browser, locale, 'light', false);
+    const lang = locale.slice(0, 2);
+    const real = await join();
+    await host.getByLabel(l.name).fill('Dress 1');
+    await press(host, l.rehearse);
+    await expect(host.getByRole('button', { name: l.finish })).toBeVisible();
+    await expect(host.getByRole('heading', { name: 'Dress 1' })).toBeVisible();
+    await healthy(host, `${lang}-rehearsal-host`);
+    const boot = await host.evaluate(() => JSON.parse(document.getElementById('boot')!.textContent!));
+    expect(boot.state.code).not.toBe(code);
+
+    const phone = await real.context().newPage();
+    await phone.goto(`/${boot.state.code}`);
+    const screen = await host.context().newPage();
+    await screen.setViewportSize({ width: 1280, height: 720 });
+    await screen.goto(`/screen/${boot.id}`);
+    for (const page of [phone, screen]) await expect(page.locator('.mark')).toHaveText(l.mark);
+    await healthy(screen, `${lang}-rehearsal-screen-join`);
+    await press(host, w.start);
+    await phone.getByRole('button', { name: w.option }).click();
+    await expect(phone.getByText(w.saved)).toBeVisible();
+    await healthy(phone, `${lang}-rehearsal-phone`);
+    await expect(screen.locator('.count strong')).toHaveText('1');
+    await roomy(screen);
+    await healthy(screen, `${lang}-rehearsal-screen`);
+    expect(await real.locator('.mark').count()).toBe(0);
+
+    await pressUntil(host, l.finish, () => expect(host).toHaveURL(`/host/events/${id}`, { timeout: 1500 }));
+    await expect(phone.getByRole('heading', { name: l.over })).toBeVisible();
+    await expect(host.getByLabel(l.name)).toHaveValue('Dress 1');
+    await healthy(host, `${lang}-rehearsal-after`);
+    await host.goto('/host');
+    const row = host.locator('li', { has: host.locator(`a[href="/host/events/${id}"]`) });
+    await expect(host.locator(`a[href="/host/events/${boot.id}"]`)).toHaveCount(0);
+    await row.getByRole('button', { name: l.more }).click();
+    await row.getByRole('button', { name: l.rehearse }).click();
+    await expect(host.getByRole('button', { name: l.finish })).toBeVisible();
+  });
+}
+
+for (const locale of ['en-GB', 'ar-AE'] as const) {
   test(`ending an event and looking after the list, ${locale}`, async ({ browser }) => {
     const l = {
       'en-GB': { end: 'End the event', sure: 'Press again to end it for everyone', over: 'This event has finished', thanks: 'Thank you for taking part!', again: 'Open it again', more: /^More/, copy: 'Make a copy', remove: 'Delete', undo: 'Undo', title: 'Sample event' },

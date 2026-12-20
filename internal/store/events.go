@@ -67,7 +67,9 @@ type Event struct {
 	State   string
 	EndedAt int64
 	Current int64
-	Polls   []Poll
+	// Rehearses is the event this one is a throwaway copy of, or 0.
+	Rehearses int64
+	Polls     []Poll
 }
 
 // Card is one line in a host's list of events.
@@ -85,7 +87,7 @@ func (s *Store) Events(ctx context.Context, owner int64) ([]Card, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.id, e.title, e.state, count(p.id), coalesce(sum(p.phase <> 'ready'), 0), e.people,
 			CASE e.state WHEN 'ended' THEN e.ended_at ELSE e.edited_at END AS at
 		FROM events e LEFT JOIN polls p ON p.event_id = e.id
-		WHERE e.owner = ? AND e.deleted_at = 0 GROUP BY e.id ORDER BY at DESC, e.id DESC`, owner)
+		WHERE e.owner = ? AND e.deleted_at = 0 AND e.rehearses IS NULL GROUP BY e.id ORDER BY at DESC, e.id DESC`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -102,12 +104,35 @@ func (s *Store) Events(ctx context.Context, owner int64) ([]Card, error) {
 }
 
 func (s *Store) CreateEvent(ctx context.Context, owner int64, title, lang string, polls []Poll) (int64, error) {
+	return s.create(ctx, Event{Owner: owner, Title: title, Lang: lang, State: Draft, Polls: polls})
+}
+
+// Rehearse makes a copy of a draft that is live at once and never kept.
+func (s *Store) Rehearse(ctx context.Context, event int64) (int64, error) {
+	e, err := s.LoadEvent(ctx, event)
+	if err != nil {
+		return 0, err
+	}
+	if e.State != Draft {
+		return 0, ErrNotFound
+	}
+	e.State, e.Rehearses = Live, event
+	return s.create(ctx, e)
+}
+
+// Rehearsals lists the running rehearsals of an event.
+func (s *Store) Rehearsals(ctx context.Context, event int64) ([]int64, error) {
+	return s.ids(ctx, "SELECT id FROM events WHERE rehearses = ? AND state = 'live' AND deleted_at = 0", event)
+}
+
+func (s *Store) create(ctx context.Context, e Event) (int64, error) {
 	for range 20 {
 		n, err := rand.Int(rand.Reader, big.NewInt(900000))
 		if err != nil {
 			return 0, err
 		}
-		id, err := s.createEvent(ctx, owner, title, lang, fmt.Sprint(100000+n.Int64()), polls)
+		e.Code = fmt.Sprint(100000 + n.Int64())
+		id, err := s.createEvent(ctx, e)
 		if err != nil && strings.Contains(err.Error(), "events.code") {
 			continue // that number is already in use
 		}
@@ -116,13 +141,14 @@ func (s *Store) CreateEvent(ctx context.Context, owner int64, title, lang string
 	return 0, errors.New("no free join number found")
 }
 
-func (s *Store) createEvent(ctx context.Context, owner int64, title, lang, code string, polls []Poll) (int64, error) {
+func (s *Store) createEvent(ctx context.Context, e Event) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "INSERT INTO events (owner, title, lang, code, created_at, edited_at) VALUES (nullif(?1, 0), ?2, ?3, ?4, ?5, ?5)", owner, title, lang, code, time.Now().Unix())
+	res, err := tx.ExecContext(ctx, `INSERT INTO events (owner, title, lang, code, state, rehearses, created_at, edited_at, active_at)
+		VALUES (nullif(?1, 0), ?2, ?3, ?4, ?5, nullif(?6, 0), ?7, ?7, ?7)`, e.Owner, e.Title, e.Lang, e.Code, e.State, e.Rehearses, time.Now().Unix())
 	if err != nil {
 		return 0, err
 	}
@@ -130,7 +156,7 @@ func (s *Store) createEvent(ctx context.Context, owner int64, title, lang, code 
 	if err != nil {
 		return 0, err
 	}
-	for _, p := range polls {
+	for _, p := range e.Polls {
 		if err := addPoll(ctx, tx, id, p); err != nil {
 			return 0, err
 		}
@@ -139,13 +165,14 @@ func (s *Store) createEvent(ctx context.Context, owner int64, title, lang, code 
 }
 
 // edit runs changes to an event that has not ended, all together or not at all.
+// A rehearsal can't be changed, because the changes would be lost with it.
 func (s *Store) edit(ctx context.Context, event int64, change func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := one(tx.ExecContext(ctx, "UPDATE events SET edited_at = ?, active_at = ?1 WHERE id = ? AND state <> 'ended' AND deleted_at = 0", time.Now().Unix(), event)); err != nil {
+	if err := one(tx.ExecContext(ctx, "UPDATE events SET edited_at = ?, active_at = ?1 WHERE id = ? AND state <> 'ended' AND deleted_at = 0 AND rehearses IS NULL", time.Now().Unix(), event)); err != nil {
 		return err
 	}
 	if err := change(tx); err != nil {
@@ -259,6 +286,7 @@ func (s *Store) OpenEvent(ctx context.Context, event int64) error {
 }
 
 // EndEvent also breaks the link between people and their answers for good.
+// The answers from a rehearsal are erased altogether.
 func (s *Store) EndEvent(ctx context.Context, event int64, people int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -271,6 +299,9 @@ func (s *Store) EndEvent(ctx context.Context, event int64, people int) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE polls SET phase = 'hidden' WHERE event_id = ? AND phase = 'open'", event); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM votes WHERE poll_id IN (SELECT p.id FROM polls p JOIN events e ON e.id = p.event_id WHERE e.id = ? AND e.rehearses IS NOT NULL)", event); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "UPDATE votes SET participant = randomblob(16), seq = 0 WHERE poll_id IN (SELECT id FROM polls WHERE event_id = ?)", event); err != nil {
 		return err
 	}
@@ -279,7 +310,7 @@ func (s *Store) EndEvent(ctx context.Context, event int64, people int) error {
 
 func (s *Store) ReopenEvent(ctx context.Context, event int64) error {
 	now := time.Now()
-	return one(s.db.ExecContext(ctx, "UPDATE events SET state = 'live', active_at = ? WHERE id = ? AND state = 'ended' AND deleted_at = 0 AND ended_at > ?", now.Unix(), event, now.Add(-ReopenFor).Unix()))
+	return one(s.db.ExecContext(ctx, "UPDATE events SET state = 'live', active_at = ? WHERE id = ? AND state = 'ended' AND deleted_at = 0 AND rehearses IS NULL AND ended_at > ?", now.Unix(), event, now.Add(-ReopenFor).Unix()))
 }
 
 // CopyEvent makes a new draft with the same questions and none of the answers.
@@ -301,14 +332,20 @@ func (s *Store) RestoreEvent(ctx context.Context, event, owner int64) error {
 	return one(s.db.ExecContext(ctx, "UPDATE events SET deleted_at = 0 WHERE id = ? AND owner = ? AND deleted_at > 0", event, owner))
 }
 
-func (s *Store) Purge(ctx context.Context, deletedBefore time.Time) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM events WHERE deleted_at > 0 AND deleted_at < ?", deletedBefore.Unix())
+// Purge removes deleted events and finished rehearsals for good. Until then
+// the phones that were in a rehearsal can still be told that it is over.
+func (s *Store) Purge(ctx context.Context, before time.Time) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM events WHERE deleted_at > 0 AND deleted_at < ?1 OR rehearses IS NOT NULL AND state = 'ended' AND ended_at < ?1", before.Unix())
 	return err
 }
 
 // Quiet lists live events whose host has done nothing since the given time.
 func (s *Store) Quiet(ctx context.Context, since time.Time) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM events WHERE state = 'live' AND active_at < ?", since.Unix())
+	return s.ids(ctx, "SELECT id FROM events WHERE state = 'live' AND active_at < ?", since.Unix())
+}
+
+func (s *Store) ids(ctx context.Context, query string, args ...any) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +393,7 @@ func (s *Store) EventByCode(ctx context.Context, code string) (id int64, err err
 
 func (s *Store) LoadEvent(ctx context.Context, id int64) (Event, error) {
 	e := Event{ID: id}
-	err := s.db.QueryRowContext(ctx, "SELECT coalesce(owner, 0), title, lang, code, state, ended_at, current_poll FROM events WHERE id = ? AND deleted_at = 0", id).Scan(&e.Owner, &e.Title, &e.Lang, &e.Code, &e.State, &e.EndedAt, &e.Current)
+	err := s.db.QueryRowContext(ctx, "SELECT coalesce(owner, 0), title, lang, code, state, ended_at, current_poll, coalesce(rehearses, 0) FROM events WHERE id = ? AND deleted_at = 0", id).Scan(&e.Owner, &e.Title, &e.Lang, &e.Code, &e.State, &e.EndedAt, &e.Current, &e.Rehearses)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	} else if err != nil {

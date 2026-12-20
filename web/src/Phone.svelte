@@ -86,11 +86,12 @@
 <svelte:head><title>{s.title}</title></svelte:head>
 
 <main class="phone">
+  {#if s.rehearsal}<p class="mark">{t('rehearsal')}</p>{/if}
   <p class="event" dir="auto">{s.title}</p>
   {#if !poll}
     <div class="centre">
       {#if s.phase === 'ended'}
-        <h1>{t('eventOver')}</h1>
+        <h1>{t(s.rehearsal ? 'rehearsalOver' : 'eventOver')}</h1>
         <p class="quiet">{t('thanks')}</p>
       {:else if s.phase === 'soon'}
         <h1>{t('notYet')}</h1>

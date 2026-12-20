@@ -18,6 +18,8 @@ export type State = {
   stage?: 'draft' | 'live' | 'ended';
   lang?: 'en' | 'ar';
   endedAt?: number;
+  rehearsal?: boolean;
+  rehearses?: number;
   polls?: Listed[];
 };
 export type You = { poll: number; option: number; seq: number };

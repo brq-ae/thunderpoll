@@ -47,6 +47,7 @@
 <svelte:document onfullscreenchange={() => (full = !!document.fullscreenElement)} />
 
 <main class={{ dark: !s.poll }}>
+  {#if s.rehearsal}<p class="mark">{t('rehearsal')}</p>{/if}
   {#if s.phase === 'ended'}
     <div class="over"><h1>{t('thanks')}</h1></div>
   {:else if !s.poll}
@@ -110,6 +111,11 @@
   }
   p {
     margin: 0;
+  }
+  .mark {
+    flex: none;
+    margin-block: -0.75rem;
+    font-size: 1.25rem;
   }
   .join {
     flex: 1;

@@ -96,6 +96,7 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 	mux.HandleFunc("GET /host/events", a.user(a.listEvents))
 	mux.HandleFunc("POST /host/events", a.user(a.newEvent))
 	mux.HandleFunc("POST /host/events/{id}/copy", a.host(a.copyEvent))
+	mux.HandleFunc("POST /host/events/{id}/rehearse", a.host(a.rehearse))
 	mux.HandleFunc("POST /host/events/{id}/delete", a.host(a.deleteEvent))
 	mux.HandleFunc("POST /host/events/{id}/restore", a.user(a.restoreEvent))
 	mux.HandleFunc("GET /host/events/{id}/results", a.host(a.eventResults))

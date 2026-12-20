@@ -2,6 +2,12 @@
 
 Every release is listed here, newest first.
 
+## v0.4.0 "Dress Rehearsal", 2026-12-20
+
+- Rehearse an event before the day, on a separate copy with its own code.
+- The phones, the big screen and the host's page all say it is a rehearsal.
+- Finishing erases its answers at once, and the copy soon after. The real event is not touched.
+
 ## v0.3.0 "Your Own Events", 2026-12-20
 
 - A home page with all your events: live now, ready to run, and finished.

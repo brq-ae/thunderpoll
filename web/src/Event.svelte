@@ -82,6 +82,29 @@
     }
   }
 
+  // Everything typed is saved first, so the rehearsal has the newest words.
+  let making = false;
+  async function rehearse() {
+    if (making) return;
+    making = true;
+    problem = '';
+    try {
+      await naming.flush();
+      await line;
+      const res = await fetch(`/host/events/${id}/rehearse`, { method: 'POST', signal: AbortSignal.timeout(12_000) });
+      if (!res.ok) throw new Error();
+      location.assign(`/host/events/${(await res.json()).id}`);
+    } catch {
+      problem = 'noConnection';
+      making = false;
+    }
+  }
+
+  // A finished rehearsal has nothing to show, so go back to the real event.
+  $effect(() => {
+    if (s.rehearses && s.stage === 'ended') location.replace(`/host/events/${s.rehearses}`);
+  });
+
   function end() {
     if (sure) press({ do: 'end' });
     else sure = true;
@@ -117,9 +140,18 @@
       <section class="ready">
         <button class="main" onclick={() => press({ do: 'open' })}>{t('openEvent')}</button>
         <p class="quiet">{t('openHelp')}</p>
+        <button onclick={rehearse}>{t('rehearse')}</button>
+        <p class="quiet">{t('rehearseHelp')}</p>
       </section>
       {@render join()}
     {:else if s.stage === 'live'}
+      {#if s.rehearsal}
+        <section class="rehearsal" aria-label={t('rehearsal')}>
+          <p class="mark">{t('rehearsal')}</p>
+          <p>{t('rehearsalHelp')}</p>
+          <button onclick={() => press({ do: 'end' })}>{t('finishRehearsal')}</button>
+        </section>
+      {/if}
       <h1 dir="auto">{s.title}</h1>
       <section class="now" aria-label={t('now')}>
         <p class="quiet">{t('now')}</p>
@@ -146,12 +178,14 @@
       {/if}
 
       {@render join()}
-      <Questions {polls} {act} />
-      <section class="ready">
-        <button onclick={end}>{sure ? t('endConfirm') : t('endEvent')}</button>
-        <p class="quiet">{t('endHelp')}</p>
-      </section>
-    {:else}
+      {#if !s.rehearsal}
+        <Questions {polls} {act} />
+        <section class="ready">
+          <button onclick={end}>{sure ? t('endConfirm') : t('endEvent')}</button>
+          <p class="quiet">{t('endHelp')}</p>
+        </section>
+      {/if}
+    {:else if !s.rehearsal}
       <h1 dir="auto">{s.title}</h1>
       <p>{t('endedNow')}</p>
       <EventResults {id} />
@@ -229,6 +263,11 @@
     height: 1.375rem;
     margin: 0;
     accent-color: var(--acc);
+  }
+  .rehearsal {
+    padding: 1rem;
+    border: 2px dashed var(--acc);
+    border-radius: 1rem;
   }
   .now {
     padding: 1rem;

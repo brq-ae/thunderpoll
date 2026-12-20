@@ -86,6 +86,17 @@ input:not([type='checkbox']) {
   color: var(--no);
 }
 
+.mark {
+  width: max-content;
+  max-width: 100%;
+  margin: 0 0 0.5rem;
+  padding: 0.125rem 0.75rem;
+  border-radius: 1rem;
+  background: #f472b6;
+  color: #1a102e;
+  font-weight: 700;
+}
+
 .unseen {
   position: absolute;
   width: 1px;

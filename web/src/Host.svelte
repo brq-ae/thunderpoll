@@ -52,7 +52,10 @@
   // The list may be old after coming back from another page or a locked phone.
   onMount(() => {
     if (!signedIn) return;
-    const look = () => document.visibilityState === 'visible' && refresh();
+    const look = () => {
+      busy = false;
+      if (document.visibilityState === 'visible') refresh();
+    };
     document.addEventListener('visibilitychange', look);
     window.addEventListener('pageshow', look);
     return () => {
@@ -65,6 +68,14 @@
     if (busy) return;
     busy = true;
     const made = await call('/host/events', { do: kind });
+    if (made) location.assign(`/host/events/${made.id}`);
+    else busy = false;
+  }
+
+  async function rehearse(e: Card) {
+    if (busy) return;
+    busy = true;
+    const made = await call(`/host/events/${e.id}/rehearse`, {});
     if (made) location.assign(`/host/events/${made.id}`);
     else busy = false;
   }
@@ -112,6 +123,7 @@
                   <button onclick={() => (more = more === e.id ? 0 : e.id)} aria-expanded={more === e.id} aria-label="{t('more')}: {e.title}">{t('more')}</button>
                   {#if more === e.id}
                     <div class="more">
+                      {#if e.state === 'draft'}<button onclick={() => rehearse(e)}>{t('rehearse')}</button>{/if}
                       <button onclick={() => copy(e)}>{t('makeCopy')}</button>
                       <button class="danger" onclick={() => remove(e)}>{t('remove')}</button>
                     </div>

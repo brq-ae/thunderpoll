@@ -6,7 +6,7 @@ Every stage ends with something that can be opened and tried. English, Arabic, a
 
 1. **Foundation:** project structure, the container, and automatic checks on every change.
 2. **First live poll:** scan, join, vote, reveal, on real phones. Includes the live channel and its backup, reconnecting, the 300-phone test, and a trial through a proxy and a tunnel.
-3. **Hosts:** setup code, admin account, invitations, events home, editor, rehearse. *Invitations and rehearse are still to come.*
+3. **Hosts:** setup code, admin account, invitations, events home, editor, rehearse. *Invitations are still to come.*
 4. **Word clouds, scales and audience questions:** word review, question approval, helper link.
 5. **Quiz:** timer, More time, scoring, leaderboard, podium, correcting an answer.
 6. **Running and ending an event:** join code controls, taking over from a failed laptop, quick poll, ending, results, export, deletion.

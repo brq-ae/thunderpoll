@@ -95,6 +95,28 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
+// Rehearse starts a fresh rehearsal of a draft. An earlier one is over then.
+func (m *Manager) Rehearse(ctx context.Context, id int64) (int64, error) {
+	old, err := m.st.Rehearsals(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	for _, r := range old {
+		e, err := m.Get(ctx, r)
+		if err != nil {
+			return 0, err
+		}
+		if err := e.End(ctx); err != nil {
+			return 0, err
+		}
+	}
+	made, err := m.st.Rehearse(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		err = ErrNotNow
+	}
+	return made, err
+}
+
 // Tidy ends forgotten events and removes deleted ones, until ctx is done.
 func (m *Manager) Tidy(ctx context.Context) {
 	tick := time.NewTicker(10 * time.Minute)
@@ -115,6 +137,13 @@ func (m *Manager) tidy(ctx context.Context, now time.Time) error {
 	if err := m.st.Purge(ctx, now.Add(-time.Hour)); err != nil {
 		return err
 	}
+	m.mu.Lock()
+	for id, e := range m.events {
+		if e.discarded(now.Add(-time.Hour)) {
+			delete(m.events, id)
+		}
+	}
+	m.mu.Unlock()
 	ids, err := m.st.Quiet(ctx, now.Add(-24*time.Hour))
 	if err != nil {
 		return err
@@ -196,11 +225,14 @@ type State struct {
 	Answered *int   `json:"answered,omitempty"`
 	People   *int   `json:"people,omitempty"`
 	Code     string `json:"code,omitempty"`
+	// Rehearsal marks every screen, so nobody takes it for the real event.
+	Rehearsal bool `json:"rehearsal,omitempty"`
 	// Only for the host:
-	Stage   string   `json:"stage,omitempty"` // draft, live, ended
-	Lang    string   `json:"lang,omitempty"`
-	EndedAt int64    `json:"endedAt,omitempty"`
-	Polls   []listed `json:"polls,omitempty"`
+	Stage     string   `json:"stage,omitempty"` // draft, live, ended
+	Lang      string   `json:"lang,omitempty"`
+	EndedAt   int64    `json:"endedAt,omitempty"`
+	Rehearses int64    `json:"rehearses,omitempty"`
+	Polls     []listed `json:"polls,omitempty"`
 }
 
 var letters = map[string][]string{
@@ -235,6 +267,13 @@ func (e *Event) Deserted() bool {
 	return len(e.subs) == 0 && e.people() == 0
 }
 
+// discarded says whether this is a rehearsal that finished before then.
+func (e *Event) discarded(then time.Time) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.data.Rehearses != 0 && e.data.State == store.Ended && e.data.EndedAt < then.Unix()
+}
+
 func (e *Event) find(id int64) *store.Poll {
 	for i := range e.data.Polls {
 		if e.data.Polls[i].ID == id {
@@ -259,7 +298,7 @@ func (e *Event) people() int {
 // publish works out every view again and wakes only the devices whose view
 // changed. The caller holds the lock, or is the only user of e.
 func (e *Event) publish(ctx context.Context) error {
-	phone := State{Title: e.data.Title, Phase: "waiting"}
+	phone := State{Title: e.data.Title, Phase: "waiting", Rehearsal: e.data.Rehearses != 0}
 	answered := 0
 	if e.data.State == store.Draft {
 		phone.Phase = "soon"
@@ -290,6 +329,7 @@ func (e *Event) publish(ctx context.Context) error {
 	screen.Answered, screen.People, screen.Code = &answered, &people, e.code
 	host := screen
 	host.Stage, host.Lang, host.EndedAt = e.data.State, e.data.Lang, e.data.EndedAt
+	host.Rehearses = e.data.Rehearses
 	for _, p := range e.data.Polls {
 		labels := []string{}
 		for _, o := range p.Options {

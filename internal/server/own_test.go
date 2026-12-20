@@ -210,3 +210,66 @@ func TestHostsCannotReachEachOthersEvents(t *testing.T) {
 		t.Errorf("restoring someone else's = %v", err)
 	}
 }
+
+func TestRehearsing(t *testing.T) {
+	srv, _ := running(t)
+	b, _ := signIn(t, srv.URL)
+	if code, _ := b.post(t, "/host/events/1/rehearse", ""); code != 409 {
+		t.Errorf("rehearsing a live event = %d", code)
+	}
+	b.post(t, "/host/events", `{"do":"sample"}`)
+	for _, want := range []string{`{"id":3}`, `{"id":4}`} {
+		if code, body := b.post(t, "/host/events/2/rehearse", ""); code != 200 || body != want {
+			t.Fatalf("rehearse = %d %s", code, body)
+		}
+	}
+	do := func(event, order string) (int, live.State) {
+		t.Helper()
+		code, body := b.post(t, "/host/events/"+event+"/do", order)
+		var got struct{ State live.State }
+		if code == 200 && json.Unmarshal([]byte(body), &got) != nil {
+			t.Fatalf("%s = %s", order, body)
+		}
+		return code, got.State
+	}
+	// Starting again ended the first rehearsal, and ending twice is harmless.
+	if _, s := do("3", `{"do":"end"}`); s.Stage != "ended" {
+		t.Errorf("first rehearsal = %+v", s)
+	}
+	_, s := do("4", `{"do":"open"}`)
+	if s.Stage != "live" || s.Rehearses != 2 || !s.Rehearsal || len(s.Polls) != 3 {
+		t.Fatalf("rehearsal = %+v", s)
+	}
+	for _, order := range []string{`{"do":"add","question":"q","options":["a","b"]}`, `{"do":"rename","title":"x","lang":"en"}`} {
+		if code, _ := do("4", order); code != 409 {
+			t.Errorf("%s in a rehearsal = %d", order, code)
+		}
+	}
+	first, _ := json.Marshal(s.Polls[0].ID)
+	_, s = do("4", `{"do":"start","poll":`+string(first)+`}`)
+	phone := newBrowser(srv.URL)
+	if _, page, _ := phone.read("GET", "/"+s.Code, "", ""); !strings.Contains(page, `<p class="mark">Rehearsal</p>`) {
+		t.Error("the first page does not say it is a rehearsal")
+	}
+	option, _ := json.Marshal(s.Poll.Options[0].ID)
+	if code, body, _ := phone.read("POST", "/p/"+s.Code+"/vote", "application/json", `{"poll":`+string(first)+`,"option":`+string(option)+`,"seq":5}`); code != 200 {
+		t.Fatalf("vote = %d %s", code, body)
+	}
+	do("4", `{"do":"end"}`)
+	if _, body, _ := b.read("GET", "/host/events/4/results", "", ""); !strings.Contains(body, `"results":[0,0,0]`) {
+		t.Errorf("answers were kept: %s", body)
+	}
+	if code, _ := do("4", `{"do":"reopen"}`); code != 409 {
+		t.Errorf("reopening a rehearsal = %d", code)
+	}
+	if _, body, _ := phone.read("GET", "/p/"+s.Code+"/state", "", ""); !strings.Contains(body, `"phase":"ended"`) || !strings.Contains(body, `"rehearsal":true`) {
+		t.Errorf("phone afterwards = %s", body)
+	}
+	list := b.list(t)
+	if len(list) != 2 || list[0].ID == 4 || list[1].ID == 4 {
+		t.Errorf("list = %+v", list)
+	}
+	if _, s := do("2", `{"do":"open"}`); s.Polls[0].Phase != "ready" || s.Rehearsal {
+		t.Errorf("the real event was touched: %+v", s)
+	}
+}

@@ -229,6 +229,15 @@ func (a *app) copyEvent(w http.ResponseWriter, r *http.Request, e *live.Event) {
 	reply(w, fmt.Sprintf(`{"id":%d}`, id))
 }
 
+func (a *app) rehearse(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	id, err := a.live.Rehearse(r.Context(), e.ID())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, fmt.Sprintf(`{"id":%d}`, id))
+}
+
 func (a *app) deleteEvent(w http.ResponseWriter, r *http.Request, e *live.Event) {
 	if err := a.live.Delete(r.Context(), e.ID()); err != nil {
 		fail(w, err)

@@ -228,3 +228,27 @@ func TestQuietEventsEndByThemselves(t *testing.T) {
 		t.Fatalf("still live after a quiet day: %+v", s)
 	}
 }
+
+func TestFinishedRehearsalsDisappear(t *testing.T) {
+	st, e := setup(t, false)
+	ctx := context.Background()
+	m := NewManager(st)
+	draft, err := st.CopyEvent(ctx, e.ID(), "Draft")
+	must(t, err)
+	id, err := m.Rehearse(ctx, draft)
+	must(t, err)
+	r, err := m.Get(ctx, id)
+	must(t, err)
+	must(t, r.End(ctx))
+	must(t, m.tidy(ctx, time.Now()))
+	if _, err := st.LoadEvent(ctx, id); err != nil {
+		t.Fatalf("gone too early: %v", err)
+	}
+	must(t, m.tidy(ctx, time.Now().Add(2*time.Hour)))
+	if _, err := m.Get(ctx, id); err != store.ErrNotFound {
+		t.Fatalf("still there: %v", err)
+	}
+	if _, err := st.LoadEvent(ctx, draft); err != nil {
+		t.Fatalf("the event itself is gone: %v", err)
+	}
+}
