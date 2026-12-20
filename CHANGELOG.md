@@ -2,7 +2,7 @@
 
 Every release is listed here, newest first.
 
-## v0.2.0 "Your Own Account"
+## v0.2.0 "Your Own Account", 2026-12-20
 
 - Create your account on a sign-up page, with a username and password you choose.
 - A setup code is needed only for that first account. The log shows a link with it filled in.
