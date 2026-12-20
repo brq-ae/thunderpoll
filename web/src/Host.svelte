@@ -1,32 +1,36 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { language, other, t, type Text } from './i18n';
+  import { day, other, t, type Text } from './i18n';
   import Account from './lib/Account.svelte';
   import Brand from './lib/Brand.svelte';
   import Credit from './lib/Credit.svelte';
   import Door from './lib/Door.svelte';
+  import Hosts, { type HostList } from './lib/Hosts.svelte';
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.svelte';
 
   type Card = { id: number; title: string; state: 'draft' | 'live' | 'ended'; questions: number; asked: number; people: number; at: number };
-  let { setup = false, username = '', events: first }: { setup?: boolean; username?: string; events?: Card[] } = $props();
+  let { setup = false, username = '', events: first, hosts }: { setup?: boolean; username?: string; events?: Card[]; hosts?: HostList | null } = $props();
 
   // svelte-ignore state_referenced_locally
   let events = $state.raw(first ?? []);
+  // An invitation's secret part comes after the #.
+  const invited = location.hash.startsWith('#invite-') ? location.hash.slice(8) : '';
+  // svelte-ignore state_referenced_locally
+  let invite = $state(setup ? '' : invited);
   let more = $state(0);
   let problem = $state<Text | ''>('');
   let busy = $state(false);
   const signedIn = $derived(!!username);
-  const heading = $derived(signedIn ? t('yourEvents') : t(setup ? 'signUpTitle' : 'signInTitle'));
+  const heading = $derived(signedIn ? t('yourEvents') : t(setup || invite ? 'signUpTitle' : 'signInTitle'));
   const groups = $derived([
     { state: 'live', name: t('liveNow') },
     { state: 'draft', name: t('readyToRun') },
     { state: 'ended', name: t('endedList') },
   ].map((g) => ({ ...g, list: events.filter((e) => e.state === g.state) })).filter((g) => g.list.length));
 
-  const day = new Intl.DateTimeFormat(language === 'ar' ? 'ar-AE-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long' });
   const facts = (e: Card) => {
-    const when = day.format(e.at * 1000);
+    const when = day(e.at);
     if (e.state === 'live') return `${t('people')}: ${e.people} · ${t('questions')}: ${e.asked} / ${e.questions}`;
     if (e.state === 'draft') return `${t('questions')}: ${e.questions} · ${when}`;
     return `${t('attended')}: ${e.people} · ${when}`;
@@ -52,6 +56,7 @@
   // The list may be old after coming back from another page or a locked phone.
   onMount(() => {
     if (!signedIn) return;
+    if (invited) toast.show(t('inviteForOthers'));
     const look = () => {
       busy = false;
       if (document.visibilityState === 'visible') refresh();
@@ -99,17 +104,19 @@
   }
 </script>
 
+<!-- Pasting a link into an open page changes only the part after the #. -->
+<svelte:window onhashchange={() => location.hash && location.reload()} />
 <svelte:head><title>{heading}</title></svelte:head>
 
 <div class={['page', { wide: signedIn }]}>
-  <header><Brand /><a href="/host?lang={other}" lang={other} hreflang={other}>{t('otherLanguage')}</a></header>
+  <header><Brand /><a href="/host?lang={other}{location.hash}" lang={other} hreflang={other}>{t('otherLanguage')}</a></header>
   <main>
     <div class="title">
       <h1>{heading}</h1>
       {#if signedIn && events.length}<button class="new" onclick={() => create('empty')}>{t('newEvent')}</button>{/if}
     </div>
     {#if !signedIn}
-      <Door {setup} />
+      <Door {setup} bind:invite />
     {:else}
       {#each groups as g (g.state)}
         <section aria-labelledby={g.state}>
@@ -142,6 +149,7 @@
         </div>
       {/each}
       <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
+      {#if hosts}<Hosts first={hosts} />{/if}
       <Account {username} />
     {/if}
   </main>

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { healthy, password, press, setupCode, username } from './help';
+import { healthy, password, press, setupCode, signIn, username } from './help';
 
 // Runs first, while the server has no account yet.
 test('signing up, in and out, and changing the password', async ({ browser }) => {
@@ -69,3 +69,55 @@ test('signing up, in and out, and changing the password', async ({ browser }) =>
   await expect(page.getByLabel('Current password')).toHaveValue('');
   await context.close();
 });
+
+for (const locale of ['en-GB', 'ar-AE'] as const) {
+  test(`inviting a host and removing them, ${locale}`, async ({ browser }) => {
+    const l = {
+      'en-GB': { hosts: /^Hosts:/, invite: '+ Invite a host', link: 'Send this link to the new host', title: 'Create your account', user: 'Username', pass: 'Password', create: 'Create account', first: 'Create your first event', remove: 'Remove: Mona.en', sure: 'Yes, remove: Mona.en', dead: 'This invitation no longer works. Ask for a new one.', signIn: 'Sign in' },
+      'ar-AE': { hosts: /^المضيفون:/, invite: '+ دعوة مضيف', link: 'أرسل هذا الرابط إلى المضيف الجديد', title: 'إنشاء حسابك', user: 'اسم المستخدم', pass: 'كلمة المرور', create: 'إنشاء الحساب', first: 'إنشاء أول فعالية', remove: 'إزالة: Mona.ar', sure: 'نعم، إزالة: Mona.ar', dead: 'لم تعد هذه الدعوة صالحة. يرجى طلب دعوة جديدة.', signIn: 'تسجيل الدخول' },
+    }[locale];
+    const lang = locale.slice(0, 2);
+    const open = () => browser.newContext({ locale, viewport: { width: 360, height: 800 } });
+    const [desk, other] = [await open(), await open()];
+    await signIn(desk.request);
+    const admin = await desk.newPage();
+    await admin.goto('/host');
+    await admin.getByText(l.hosts).click();
+    await press(admin, l.invite);
+    const link = await admin.getByLabel(l.link).inputValue();
+    await admin.getByLabel(l.link).scrollIntoViewIfNeeded();
+    await healthy(admin, `${lang}-hosts-invite`);
+
+    const mona = await other.newPage();
+    await mona.goto('/host');
+    await expect(mona.getByRole('heading', { name: l.signIn })).toBeVisible();
+    await mona.goto(link); // the same page, with only the part after # new
+    await expect(mona.getByRole('heading', { name: l.title })).toBeVisible();
+    await healthy(mona, `${lang}-join-as-host`);
+    // Changing the language must not lose the invitation.
+    for (const [to, title] of locale === 'en-GB' ? [['العربية', 'إنشاء حسابك'], ['English', l.title]] : [['English', 'Create your account'], ['العربية', l.title]]) {
+      await mona.getByRole('link', { name: to }).click();
+      await expect(mona.getByRole('heading', { name: title })).toBeVisible();
+    }
+    await mona.getByLabel(l.user).fill(`Mona.${lang}`);
+    await mona.getByLabel(l.pass, { exact: true }).fill(password);
+    await press(mona, l.create);
+    await expect(mona.getByRole('heading', { name: l.first })).toBeVisible();
+    await expect(mona.getByText(l.hosts)).toHaveCount(0);
+
+    await admin.reload();
+    await admin.getByText(l.hosts).click();
+    await press(admin, l.remove);
+    await admin.getByRole('button', { name: l.sure }).scrollIntoViewIfNeeded();
+    await healthy(admin, `${lang}-hosts-remove`);
+    await press(admin, l.sure);
+    await expect(admin.getByText(`Mona.${lang}`)).toHaveCount(0);
+    await mona.reload();
+    await mona.goto(link);
+    await expect(mona.getByRole('alert')).toHaveText(l.dead);
+    await expect(mona.getByRole('heading', { name: l.signIn })).toBeVisible();
+    await healthy(mona, `${lang}-invite-used`);
+    await desk.close();
+    await other.close();
+  });
+}

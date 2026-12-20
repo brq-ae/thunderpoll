@@ -2,6 +2,12 @@
 
 Every release is listed here, newest first.
 
+## v0.5.0 "Good Company", 2026-12-20
+
+- The admin can invite other hosts with a link. Each link works for one person, for 7 days, and can be cancelled.
+- Every host has private events. Not even the admin can open another host's events or results.
+- The admin can remove a host. This deletes their account and events, and ends anything they have live.
+
 ## v0.4.0 "Dress Rehearsal", 2026-12-20
 
 - Rehearse an event before the day, on a separate copy with its own code.

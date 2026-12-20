@@ -74,16 +74,12 @@ func (a *app) signUp(w http.ResponseWriter, r *http.Request) {
 	plain := func(s string) []byte {
 		return []byte(strings.ToUpper(strings.Join(strings.Fields(strings.ReplaceAll(s, "-", " ")), "")))
 	}
-	username, password := strings.TrimSpace(r.FormValue("username")), r.FormValue("password")
-	switch {
-	case subtle.ConstantTimeCompare(plain(r.FormValue("code")), plain(a.setupCode)) != 1:
+	if subtle.ConstantTimeCompare(plain(r.FormValue("code")), plain(a.setupCode)) != 1 {
 		refuse(w, http.StatusForbidden, "wrongCode")
 		return
-	case !account.GoodUsername(username):
-		refuse(w, http.StatusBadRequest, "badUsername")
-		return
-	case !account.GoodPassword(password, username):
-		refuse(w, http.StatusBadRequest, "badPassword")
+	}
+	username, password, ok := newAccount(w, r)
+	if !ok {
 		return
 	}
 	id, err := a.st.CreateFirstUser(r.Context(), username, account.Login(username), account.Hash(password))

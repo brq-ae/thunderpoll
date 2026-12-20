@@ -90,7 +90,7 @@ func TestOnlyHostsCanRunEvents(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/host/events/1/do"}, {"GET", "/host/events/1/state"}, {"GET", "/host/events/1/live"},
 		{"GET", "/host/events/1/qr.svg"}, {"GET", "/screen/events/1/state"}, {"GET", "/screen/events/1/live"},
-		{"GET", "/host/events"}, {"POST", "/host/events"}, {"POST", "/host/events/1/copy"}, {"POST", "/host/events/1/rehearse"}, {"POST", "/host/events/1/delete"}, {"POST", "/host/events/1/restore"}, {"GET", "/host/events/1/results"},
+		{"GET", "/host/events"}, {"POST", "/host/events"}, {"POST", "/host/events/1/copy"}, {"POST", "/host/events/1/rehearse"}, {"GET", "/host/hosts"}, {"POST", "/host/hosts/invite"}, {"POST", "/host/hosts/invites/1/cancel"}, {"POST", "/host/hosts/1/remove"}, {"POST", "/host/events/1/delete"}, {"POST", "/host/events/1/restore"}, {"GET", "/host/events/1/results"},
 	} {
 		if code, _, err := stranger.read(c.method, c.path, "", `{"do":"start","poll":1}`); err != nil || code != 401 {
 			t.Errorf("%s %s = %d, %v", c.method, c.path, code, err)

@@ -2,7 +2,7 @@
 
 Live polls, quizzes and questions for any audience, on your own server. English and Arabic.
 
-**Early development.** You can prepare, rehearse and run events with live polls: phones join by QR code or number, the host runs the questions, and a big screen shows them. More hosts, word clouds, quizzes and audience questions come later.
+**Early development.** You can prepare, rehearse and run events with live polls: phones join by QR code or number, the host runs the questions, and a big screen shows them. Word clouds, quizzes and audience questions come later.
 
 ## Build and check
 
@@ -29,7 +29,7 @@ docker compose -f compose.proxy.yml logs app
 ```
 Automatic HTTPS without a proxy comes later; see the [build plan](docs/build-plan.md).
 
-After that, sign in at `/host`. If you forget your password, run this on the server:
+After that, sign in at `/host`. To let someone else run their own events, open **Hosts** there and send them an invitation link. If anyone forgets their password, run this on the server:
 
 ```sh
 docker compose -f compose.proxy.yml exec app /thunderpoll reset-password YOUR-USERNAME

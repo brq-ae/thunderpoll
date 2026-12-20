@@ -117,6 +117,35 @@ func (m *Manager) Rehearse(ctx context.Context, id int64) (int64, error) {
 	return made, err
 }
 
+// RemoveHost ends what the host has live, so everyone there is told, and then
+// deletes the host with everything that was theirs.
+func (m *Manager) RemoveHost(ctx context.Context, user int64) error {
+	ids, err := m.st.ShutOut(ctx, user)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		e, err := m.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := e.End(ctx); err != nil {
+			return err
+		}
+	}
+	if err := m.st.DeleteHost(ctx, user); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, e := range m.events {
+		if e.Owner() == user {
+			delete(m.events, id)
+		}
+	}
+	return nil
+}
+
 // Tidy ends forgotten events and removes deleted ones, until ctx is done.
 func (m *Manager) Tidy(ctx context.Context) {
 	tick := time.NewTicker(10 * time.Minute)
