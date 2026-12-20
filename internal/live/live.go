@@ -146,7 +146,11 @@ func (m *Manager) RemoveHost(ctx context.Context, user int64) error {
 	return nil
 }
 
-// Tidy ends forgotten events and removes deleted ones, until ctx is done.
+// keepBackups is promised on the privacy page.
+const keepBackups = 30 * 24 * time.Hour
+
+// Tidy ends forgotten events, and removes deleted ones and old backups, until
+// ctx is done.
 func (m *Manager) Tidy(ctx context.Context) {
 	tick := time.NewTicker(10 * time.Minute)
 	defer tick.Stop()
@@ -173,6 +177,9 @@ func (m *Manager) tidy(ctx context.Context, now time.Time) error {
 		}
 	}
 	m.mu.Unlock()
+	if err := m.st.DropBackups(now.Add(-keepBackups)); err != nil {
+		slog.Error("Deleting old backups failed", "error", err)
+	}
 	ids, err := m.st.Quiet(ctx, now.Add(-24*time.Hour))
 	if err != nil {
 		return err

@@ -24,7 +24,7 @@
       <h2>إذا كنت مضيفًا</h2>
       <p>نحتفظ باسم المستخدم، ونسخة مشفّرة من كلمة المرور لا يمكن قراءتها، وفعالياتك ونتائجها. تُبقيك ملفات تعريف الارتباط مسجّل الدخول وتتعرّف على جهازك. لحذف حسابك، تواصل معنا.</p>
       <h2>من المهم أن تعرف</h2>
-      <p>الإجابات ليست مجهولة المصدر تمامًا. أثناء الفعالية، يستطيع من يدير الخادم ربط الإجابات بجهاز معيّن. وقد تحتفظ النسخ الاحتياطية بمعلومات أقدم لمدة أطول.</p>
+      <p>الإجابات ليست مجهولة المصدر تمامًا. أثناء الفعالية، يستطيع من يدير الخادم ربط الإجابات بجهاز معيّن. وتُحذف النسخ الاحتياطية التي ينشئها التطبيق بعد 30 يومًا.</p>
       <p>لا نبيع البيانات، ولا نعرض إعلانات، ولا نتتبّعك. إذا غيّرت اللغة، يتذكّر ملف تعريف ارتباط اختيارك.</p>
       <p>{#if cloudflare}تساعد Cloudflare في إيصال هذا الموقع وحمايته. وهي ترى عنوانك على الإنترنت، وقد تعالج البيانات في بلدان أخرى، وقد تستخدم ملفات تعريف ارتباط خاصة بها للحماية.{:else}الخدمات التي تصلك بهذا الموقع ترى عنوانك على الإنترنت.{/if}</p>
       <p>يمكنك أن تطلب منا عرض معلوماتك أو تصحيحها أو حذفها.</p>
@@ -36,7 +36,7 @@
       <h2>If you're a host</h2>
       <p>We keep your username, a scrambled copy of your password, your events and their results. Cookies keep you signed in and recognise your device. To have your account deleted, contact us.</p>
       <h2>Good to know</h2>
-      <p>This isn't completely anonymous. While an event is running, whoever runs the server could connect answers to a device. Backup copies can keep older information for longer.</p>
+      <p>This isn't completely anonymous. While an event is running, whoever runs the server could connect answers to a device. Backup copies made by the app are deleted after 30 days.</p>
       <p>We don't sell data, show ads or track you. If you change the language, a cookie remembers your choice.</p>
       <p>{#if cloudflare}Cloudflare helps deliver and protect this site. It sees your internet address, may handle data in other countries and may set its own security cookies.{:else}The services that connect you to this site see your internet address.{/if}</p>
       <p>You can ask us to show, correct or delete your information.</p>

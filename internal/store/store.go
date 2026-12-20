@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // written in Go, so the app stays one self-contained file
@@ -20,6 +21,7 @@ import (
 var embedded embed.FS
 
 type Store struct {
+	dir   string
 	db    *sql.DB
 	votes chan voteJob
 	quit  chan struct{}
@@ -49,7 +51,7 @@ func open(ctx context.Context, dir string, migrations fs.FS) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, votes: make(chan voteJob, 500), quit: make(chan struct{}), done: make(chan struct{})}
+	s := &Store{dir: dir, db: db, votes: make(chan voteJob, 500), quit: make(chan struct{}), done: make(chan struct{})}
 	if err := s.migrate(ctx, dir, migrations); err != nil {
 		return nil, errors.Join(fmt.Errorf("opening the database: %w", err), db.Close())
 	}
@@ -117,12 +119,32 @@ func (s *Store) apply(ctx context.Context, version int, body string) error {
 	return tx.Commit()
 }
 
+const backupTime = "20060102-150405.000"
+
 func (s *Store) backup(ctx context.Context, dir string, version int) error {
 	folder := filepath.Join(dir, "backups")
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
 	}
-	name := fmt.Sprintf("before-update-v%d-%s.db", version, time.Now().UTC().Format("20060102-150405.000"))
+	name := fmt.Sprintf("before-update-v%d-%s.db", version, time.Now().UTC().Format(backupTime))
 	_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(folder, name))
 	return err
+}
+
+// DropBackups deletes the app's own backups made before the given time, so
+// deleted events do not live on in them. Files with other names are left alone.
+func (s *Store) DropBackups(before time.Time) error {
+	names, err := fs.Glob(os.DirFS(filepath.Join(s.dir, "backups")), "before-update-v*.db")
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, name := range names {
+		_, rest, _ := strings.Cut(strings.TrimSuffix(name, ".db"), "update-v")
+		_, stamp, _ := strings.Cut(rest, "-")
+		if made, err := time.Parse(backupTime, stamp); err == nil && made.Before(before) {
+			failed = errors.Join(failed, os.Remove(filepath.Join(s.dir, "backups", name)))
+		}
+	}
+	return failed
 }
