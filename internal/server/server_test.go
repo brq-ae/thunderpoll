@@ -21,6 +21,7 @@ var dist = fstest.MapFS{
 	"host.html":      {Data: []byte("<!doctype html>" + htmlTag + "host " + bootMark + "</html>")},
 	"event.html":     {Data: []byte("<!doctype html>" + htmlTag + "event " + bootMark + "</html>")},
 	"screen.html":    {Data: []byte("<!doctype html>" + htmlTag + "screen " + bootMark + "</html>")},
+	"privacy.html":   {Data: []byte("<!doctype html>" + htmlTag + "privacy " + bootMark + "</html>")},
 	"assets/app.js":  {Data: []byte(strings.Repeat("let a = 1;", 50))},
 	"assets/app.css": {Data: []byte("a{}")},
 	"assets/f.woff2": {Data: []byte("font")},

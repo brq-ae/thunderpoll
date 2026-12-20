@@ -49,7 +49,7 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 		return nil, err
 	}
 	a := &app{cfg: cfg, st: st, live: events, setupCode: setupCode, stopping: stopping, assets: map[string]asset{}, pages: map[string][]byte{}}
-	for _, name := range []string{"home", "phone", "host", "event", "screen"} {
+	for _, name := range []string{"home", "phone", "host", "event", "screen", "privacy"} {
 		page, err := fs.ReadFile(dist, name+".html")
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, errors.New("the screens are missing from this build; run scripts/build.sh")
@@ -87,6 +87,8 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.homePage)
 	mux.HandleFunc("GET /{code}", a.phonePage)
+	mux.HandleFunc("GET /privacy", a.privacyPage)
+	mux.HandleFunc("POST /host/privacy", a.user(a.setPrivacy))
 	mux.HandleFunc("GET /p/{code}/live", a.phone(a.phoneLive))
 	mux.HandleFunc("GET /p/{code}/state", a.phone(a.phoneState))
 	mux.HandleFunc("POST /p/{code}/vote", a.phone(a.vote))

@@ -123,14 +123,22 @@ func (a *app) hostPage(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	hosts := "null"
+	hosts, privacy := "null", []byte("null")
 	if user.Admin {
 		if hosts, err = a.hosts(r.Context(), ""); err != nil {
 			fail(w, err)
 			return
 		}
+		p, err := a.st.Privacy(r.Context())
+		if err == nil {
+			privacy, err = json.Marshal(p)
+		}
+		if err != nil {
+			fail(w, err)
+			return
+		}
 	}
-	a.serve(w, r, http.StatusOK, "host", a.language(r), "", fmt.Sprintf(`{"username":%s,"events":%s,"hosts":%s}`, quoted(user.Username), list, hosts))
+	a.serve(w, r, http.StatusOK, "host", a.language(r), "", fmt.Sprintf(`{"username":%s,"events":%s,"hosts":%s,"privacy":%s}`, quoted(user.Username), list, hosts, privacy))
 }
 
 // eventPage is one event, for its owner: to prepare it, run it or look back.

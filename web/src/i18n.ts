@@ -154,6 +154,16 @@ const en = {
   peopleIn: 'here',
   fullScreen: 'Full screen',
   exitFullScreen: 'Exit full screen',
+  privacy: 'Privacy',
+  privacyNotice: 'Privacy page',
+  notFilledIn: 'add your details',
+  privacyHelp: 'Tells visitors who runs this site and what it keeps. Everyone can see what you write here.',
+  privacySee: 'See the page',
+  whoRuns: 'Who runs this site',
+  contact: 'Email or web address for questions',
+  usesCloudflare: 'This site goes through Cloudflare',
+  save: 'Save',
+  badPrivacy: 'Use no more than 100 characters, on one line.',
 };
 
 export type Text = keyof typeof en;
@@ -316,6 +326,16 @@ const ar: Record<Text, string> = {
   peopleIn: 'في القاعة',
   fullScreen: 'ملء الشاشة',
   exitFullScreen: 'إنهاء ملء الشاشة',
+  privacy: 'الخصوصية',
+  privacyNotice: 'صفحة الخصوصية',
+  notFilledIn: 'أضف بياناتك',
+  privacyHelp: 'تخبر الزوار بمن يدير هذا الموقع وما يحتفظ به. يستطيع الجميع رؤية ما تكتبه هنا.',
+  privacySee: 'عرض الصفحة',
+  whoRuns: 'من يدير هذا الموقع',
+  contact: 'بريد إلكتروني أو موقع للاستفسارات',
+  usesCloudflare: 'يمر هذا الموقع عبر Cloudflare',
+  save: 'حفظ',
+  badPrivacy: 'استخدم 100 حرف كحد أقصى في سطر واحد.',
 };
 
 // The server already chose the language and wrote it on the page.

@@ -8,6 +8,6 @@ export default defineConfig({
   build: {
     assetsInlineLimit: 0,
     target: 'es2022',
-    rolldownOptions: { input: ['home.html', 'phone.html', 'host.html', 'event.html', 'screen.html'] },
+    rolldownOptions: { input: ['home.html', 'phone.html', 'host.html', 'event.html', 'screen.html', 'privacy.html'] },
   },
 });

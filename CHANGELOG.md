@@ -2,6 +2,11 @@
 
 Every release is listed here, newest first.
 
+## v0.5.2 "Plain Words", 2026-12-20
+
+- A privacy page in plain words, in English and Arabic, linked from the front page, the join page and the host pages.
+- The admin fills in who runs the site and how to reach them, under "Privacy page" on the host page.
+
 ## v0.5.1 "Way Out", 2026-12-20
 
 - The big screen's closing page has a small "Exit full screen" button.

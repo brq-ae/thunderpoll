@@ -29,7 +29,7 @@ docker compose -f compose.proxy.yml logs app
 ```
 Automatic HTTPS without a proxy comes later; see the [build plan](docs/build-plan.md).
 
-After that, sign in at `/host`. To let someone else run their own events, open **Hosts** there and send them an invitation link. If anyone forgets their password, run this on the server:
+After that, sign in at `/host`. To let someone else run their own events, open **Hosts** there and send them an invitation link. Open **Privacy page** there too, and add your name and a contact address for visitors. If anyone forgets their password, run this on the server:
 
 ```sh
 docker compose -f compose.proxy.yml exec app /thunderpoll reset-password YOUR-USERNAME

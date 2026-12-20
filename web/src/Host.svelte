@@ -6,11 +6,12 @@
   import Credit from './lib/Credit.svelte';
   import Door from './lib/Door.svelte';
   import Hosts, { type HostList } from './lib/Hosts.svelte';
+  import PrivacyForm, { type PrivacyInfo } from './lib/PrivacyForm.svelte';
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.svelte';
 
   type Card = { id: number; title: string; state: 'draft' | 'live' | 'ended'; questions: number; asked: number; people: number; at: number };
-  let { setup = false, username = '', events: first, hosts }: { setup?: boolean; username?: string; events?: Card[]; hosts?: HostList | null } = $props();
+  let { setup = false, username = '', events: first, hosts, privacy }: { setup?: boolean; username?: string; events?: Card[]; hosts?: HostList | null; privacy?: PrivacyInfo | null } = $props();
 
   // svelte-ignore state_referenced_locally
   let events = $state.raw(first ?? []);
@@ -150,6 +151,7 @@
       {/each}
       <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
       {#if hosts}<Hosts first={hosts} />{/if}
+      {#if privacy}<PrivacyForm first={privacy} />{/if}
       <Account {username} />
     {/if}
   </main>

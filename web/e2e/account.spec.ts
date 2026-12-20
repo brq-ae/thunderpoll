@@ -121,3 +121,38 @@ for (const locale of ['en-GB', 'ar-AE'] as const) {
     await other.close();
   });
 }
+
+for (const locale of ['en-GB', 'ar-AE'] as const) {
+  test(`the admin fills in the privacy page, ${locale}`, async ({ browser }) => {
+    const l = {
+      'en-GB': { form: /^Privacy page/, who: 'Who runs this site', contact: 'Email or web address for questions', cloud: 'This site goes through Cloudflare', save: 'Save', saved: '✓ Saved', link: 'Privacy', runs: 'This site is run by Example Person.' },
+      'ar-AE': { form: /^صفحة الخصوصية/, who: 'من يدير هذا الموقع', contact: 'بريد إلكتروني أو موقع للاستفسارات', cloud: 'يمر هذا الموقع عبر Cloudflare', save: 'حفظ', saved: '✓ تم الحفظ', link: 'الخصوصية', runs: 'يدير هذا الموقع Example Person.' },
+    }[locale];
+    const lang = locale.slice(0, 2);
+    const desk = await browser.newContext({ locale, viewport: { width: 360, height: 800 } });
+    await signIn(desk.request);
+    const admin = await desk.newPage();
+    await admin.goto('/host');
+    await admin.getByText(l.form).click();
+    await admin.getByLabel(l.who).fill('Example Person');
+    await admin.getByLabel(l.contact).fill('hello@example.com');
+    await admin.getByLabel(l.cloud).check();
+    await press(admin, l.save);
+    await expect(admin.getByText(l.saved)).toBeVisible();
+    await admin.getByLabel(l.who).scrollIntoViewIfNeeded();
+    await healthy(admin, `${lang}-privacy-form`);
+    await desk.close();
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      const context = await browser.newContext({ locale, colorScheme, viewport: { width: 320, height: 640 } });
+      const page = await context.newPage();
+      await page.goto('/');
+      await page.getByRole('link', { name: l.link, exact: true }).click();
+      await expect(page.getByText(l.runs)).toBeVisible();
+      await expect(page.getByRole('link', { name: 'hello@example.com' })).toHaveAttribute('href', 'mailto:hello@example.com');
+      await expect(page.getByText('Cloudflare')).toBeVisible();
+      await healthy(page, `${lang}-privacy-${colorScheme}`);
+      await context.close();
+    }
+  });
+}
