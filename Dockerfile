@@ -13,8 +13,8 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/embed.go web/
 COPY --from=web /src/web/dist web/dist
-ARG VERSION=dev TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /thunderpoll ./cmd/thunderpoll
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /thunderpoll ./cmd/thunderpoll
 
 FROM scratch
 COPY --from=app /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
