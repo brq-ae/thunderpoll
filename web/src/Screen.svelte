@@ -47,7 +47,9 @@
 <svelte:document onfullscreenchange={() => (full = !!document.fullscreenElement)} />
 
 <main class={{ dark: !s.poll }}>
-  {#if !s.poll}
+  {#if s.phase === 'ended'}
+    <div class="over"><h1>{t('thanks')}</h1></div>
+  {:else if !s.poll}
     <div class="join">
       <div>
         <h1 dir="auto">{s.title}</h1>
@@ -115,6 +117,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 3rem;
+  }
+  .over {
+    flex: 1;
+    display: grid;
+    place-content: center;
+    text-align: center;
   }
   .address {
     margin-block: 0.5rem 1.5rem;

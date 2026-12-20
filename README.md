@@ -2,7 +2,7 @@
 
 Live polls, quizzes and questions for any audience, on your own server. English and Arabic.
 
-**Early development.** You can run a trial event with live polls: phones join by QR code or number, the host runs the questions, and a big screen shows them. Saved events, more hosts, word clouds, quizzes and audience questions come later.
+**Early development.** You can prepare and run events with live polls: phones join by QR code or number, the host runs the questions, and a big screen shows them. Rehearsing, more hosts, word clouds, quizzes and audience questions come later.
 
 ## Build and check
 
@@ -27,7 +27,7 @@ Point your proxy or tunnel at port 12103. The first time, the log shows a link. 
 ```sh
 docker compose -f compose.proxy.yml logs app
 ```
- Automatic HTTPS without a proxy comes later; see the [build plan](docs/build-plan.md).
+Automatic HTTPS without a proxy comes later; see the [build plan](docs/build-plan.md).
 
 After that, sign in at `/host`. If you forget your password, run this on the server:
 

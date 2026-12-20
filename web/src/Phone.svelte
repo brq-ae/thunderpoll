@@ -89,8 +89,16 @@
   <p class="event" dir="auto">{s.title}</p>
   {#if !poll}
     <div class="centre">
-      <h1>{t('youreIn')}</h1>
-      <p class="quiet">{t('waitHere')}</p>
+      {#if s.phase === 'ended'}
+        <h1>{t('eventOver')}</h1>
+        <p class="quiet">{t('thanks')}</p>
+      {:else if s.phase === 'soon'}
+        <h1>{t('notYet')}</h1>
+        <p class="quiet">{t('notYetHelp')}</p>
+      {:else}
+        <h1>{t('youreIn')}</h1>
+        <p class="quiet">{t('waitHere')}</p>
+      {/if}
     </div>
   {:else}
     <h1 dir="auto">{poll.question}</h1>

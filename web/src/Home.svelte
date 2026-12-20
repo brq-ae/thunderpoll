@@ -1,22 +1,25 @@
 <script lang="ts">
   import { other, t } from './i18n';
+  import Brand from './lib/Brand.svelte';
   import Credit from './lib/Credit.svelte';
 
   let { missing = false }: { missing?: boolean } = $props();
 </script>
 
 <div class="page">
-  <header><a href="/?lang={other}" lang={other} hreflang={other}>{t('otherLanguage')}</a></header>
+  <header>
+    <Brand />
+    <a href="/?lang={other}" lang={other} hreflang={other}>{t('otherLanguage')}</a>
+  </header>
   <main>
-    <h1>Thunderpoll</h1>
-    <p class="tagline">{t('tagline')}</p>
+    <h1>{t('joinTitle')}</h1>
     <form action="/" method="get">
       <label for="code">{t('joinCode')}</label>
       <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="6" dir="ltr" required aria-describedby={missing ? 'missing' : undefined} />
       {#if missing}<p class="problem" id="missing" role="alert">{t('missing')}</p>{/if}
       <button class="main">{t('join')}</button>
     </form>
-    <p><a href="/host">{t('runEvent')}</a></p>
+    <a href="/host">{t('runEvent')}</a>
   </main>
   <Credit />
 </div>
@@ -26,44 +29,53 @@
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 1.5rem;
-    padding: 1rem 1.5rem;
     border-block-start: 0.375rem solid;
     border-image: var(--grad) 1;
   }
   header {
-    text-align: end;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 1.25rem;
   }
   a {
     display: inline-block;
     padding-block: 0.625rem;
+    font-weight: 600;
   }
   main {
-    width: 100%;
-    max-width: 24rem;
-    margin: 0 auto;
+    flex: 1;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 0.75rem;
+    padding: 1.5rem 1.25rem;
     text-align: center;
   }
   h1 {
     margin: 0;
-    font-size: clamp(2.25rem, 10vw, 3.5rem);
+    font-size: clamp(2rem, 9vw, 3.5rem);
     line-height: 1.1;
-  }
-  .tagline {
-    font-size: 1.25rem;
   }
   form {
     display: grid;
     gap: 0.75rem;
-    margin-block: 2rem 1rem;
+    width: min(22rem, 100vw - 2.5rem);
+    margin-block: 1rem 0.5rem;
   }
-  form p {
+  label {
+    font-weight: 600;
+  }
+  p {
     margin: 0;
   }
-  input {
+  form input:not([type='checkbox']) {
+    min-height: 4.25rem;
+    border-width: 2px;
+    border-radius: 1rem;
     text-align: center;
-    font-size: 1.5rem;
+    font-size: 2rem;
+    font-weight: 700;
     letter-spacing: 0.2em;
   }
 </style>

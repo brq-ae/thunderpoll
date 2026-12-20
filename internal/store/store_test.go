@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -62,16 +61,12 @@ func TestUpdateFromTheFirstRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := s.CreateEvent(ctx, "فعالية", "ar", []Poll{{Question: "س؟", Options: []Option{{Label: "أ"}, {Label: "ب"}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	before, err := s.LoadEvent(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := before.Polls[0]
-	if _, err := s.db.Exec("INSERT INTO votes VALUES (?, x'01', ?, 1); INSERT INTO host_sessions VALUES (x'02', 9999999999)", p.ID, p.Options[1].ID); err != nil {
+	if _, err := s.db.Exec(`
+		INSERT INTO events (id, title, lang, code, current_poll, created_at) VALUES (1, 'قديمة', 'ar', '111111', 1, 100), (2, 'New', 'en', '222222', 2, 200);
+		INSERT INTO polls (id, event_id, position, question, phase) VALUES (1, 1, 1, 'س؟', 'open'), (2, 2, 1, 'Q?', 'open');
+		INSERT INTO options (id, poll_id, position, label) VALUES (1, 1, 1, 'أ'), (2, 1, 2, 'ب'), (3, 2, 1, 'a'), (4, 2, 2, 'b');
+		INSERT INTO votes VALUES (1, x'01', 2, 5), (2, x'01', 4, 5);
+		INSERT INTO host_sessions VALUES (x'02', 9999999999)`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -79,15 +74,25 @@ func TestUpdateFromTheFirstRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	after, err := s.LoadEvent(ctx, id)
-	if err != nil || !reflect.DeepEqual(before, after) {
-		t.Fatalf("event changed: %+v, %v", after, err)
+	if c, err := s.Counts(ctx, 1); err != nil || c[2] != 1 {
+		t.Fatalf("old votes = %v, %v", c, err)
 	}
-	if c, err := s.Counts(ctx, p.ID); err != nil || c[p.Options[1].ID] != 1 {
-		t.Fatalf("votes = %v, %v", c, err)
+	if o, _, err := s.Choice(ctx, 1, []byte{1}); err != nil || o != 0 {
+		t.Errorf("a finished event still knows who answered: %d, %v", o, err)
+	}
+	if o, _, err := s.Choice(ctx, 2, []byte{1}); err != nil || o != 4 {
+		t.Errorf("the running event forgot an answer: %d, %v", o, err)
 	}
 	if yes, err := s.HasUsers(ctx); err != nil || yes {
 		t.Fatalf("users = %v, %v", yes, err)
+	}
+	owner, err := s.CreateFirstUser(ctx, "Samir", "samir", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := s.Events(ctx, owner)
+	if err != nil || len(cards) != 2 || cards[0].State != Live || cards[1].State != Ended || cards[1].Title != "قديمة" {
+		t.Fatalf("events = %+v, %v", cards, err)
 	}
 	if b, _ := filepath.Glob(filepath.Join(dir, "backups", "*.db")); len(b) != 1 {
 		t.Fatalf("backups = %v", b)

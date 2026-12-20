@@ -1,7 +1,11 @@
+import type { Outcome } from './autosave.svelte';
+
 export type Option = { id: number; label: string; letter: string };
 export type Poll = { id: number; question: string; options: Option[] };
-export type Phase = 'waiting' | 'open' | 'closing' | 'shown' | 'hidden';
-export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean };
+export type Phase = 'soon' | 'ended' | 'waiting' | 'open' | 'closing' | 'shown' | 'hidden';
+export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean };
+// Asks the server to do something to the event.
+export type Act = (order: object) => Promise<Outcome>;
 export type State = {
   v: number;
   title: string;
@@ -11,6 +15,9 @@ export type State = {
   answered?: number;
   people?: number;
   code?: string;
+  stage?: 'draft' | 'live' | 'ended';
+  lang?: 'en' | 'ar';
+  endedAt?: number;
   polls?: Listed[];
 };
 export type You = { poll: number; option: number; seq: number };

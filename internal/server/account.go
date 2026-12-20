@@ -94,6 +94,10 @@ func (a *app) signUp(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if err := a.live.Reload(r.Context()); err != nil {
+		fail(w, err)
+		return
+	}
 	a.begin(w, r, id)
 }
 

@@ -2,6 +2,18 @@
 
 Every release is listed here, newest first.
 
+## v0.3.0 "Your Own Events", 2026-12-20
+
+- A home page with all your events: live now, ready to run, and finished.
+- Make an event, name it, and choose the language of its big screen. A sample event is there to try.
+- Write, change, reorder and delete questions. Everything saves by itself, also after a lost connection.
+- People who scan the code early wait, and are let in when you open the event.
+- End an event to see all its results. Ending also erases who gave which answer. It can be opened again for 24 hours.
+- Copy an event without its answers, or delete it, with Undo.
+- An event left alone for a day, with nobody connected, ends by itself.
+- A calmer front page.
+- The trial event from earlier versions moves into your list.
+
 ## v0.2.0 "Your Own Account", 2026-12-20
 
 - Create your account on a sign-up page, with a username and password you choose.

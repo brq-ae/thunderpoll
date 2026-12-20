@@ -1,9 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-for (const [locale, dir, tagline] of [
-  ['en-GB', 'ltr', 'Live polls, quizzes and questions'],
-  ['ar-AE', 'rtl', 'تصويت ومسابقات وأسئلة مباشرة'],
+for (const [locale, dir, title] of [
+  ['en-GB', 'ltr', 'Join an event'],
+  ['ar-AE', 'rtl', 'الانضمام إلى فعالية'],
 ] as const) {
   for (const colorScheme of ['light', 'dark'] as const) {
     test.describe(`${locale} ${colorScheme}`, () => {
@@ -17,7 +17,7 @@ for (const [locale, dir, tagline] of [
           if (new URL(r.url()).hostname !== 'localhost') problems.push(`outside request: ${r.url()}`);
         });
         await page.goto('/');
-        await expect(page.getByText(tagline)).toBeVisible();
+        await expect(page.getByRole('heading', { name: title })).toBeVisible();
         await expect(page.locator('html')).toHaveAttribute('dir', dir);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -29,7 +29,7 @@ for (const [locale, dir, tagline] of [
 
 test('the language can be changed by keyboard and is remembered', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Thunderpoll' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Join an event' })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'العربية' })).toBeFocused();
   await page.keyboard.press('Enter');

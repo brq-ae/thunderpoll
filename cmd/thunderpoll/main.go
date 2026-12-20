@@ -21,7 +21,7 @@ import (
 )
 
 // version matches the newest release in CHANGELOG.md and its Git tag.
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -70,7 +70,8 @@ func run(args []string) error {
 		setupCode = server.NewSetupCode()
 	}
 	stopping := make(chan struct{})
-	handler, err := server.New(cfg, st, live.NewManager(st), setupCode, web.Dist(), stopping)
+	events := live.NewManager(st)
+	handler, err := server.New(cfg, st, events, setupCode, web.Dist(), stopping)
 	if err != nil {
 		return err
 	}
@@ -81,6 +82,7 @@ func run(args []string) error {
 	// No WriteTimeout: live updates keep a response open for the whole event.
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	srv.RegisterOnShutdown(func() { close(stopping) })
+	go events.Tidy(ctx)
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	slog.Info("Thunderpoll is running", "version", version, "address", cfg.URL(), "listening", ln.Addr().String())

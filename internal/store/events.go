@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,6 +23,19 @@ const (
 	PhaseHidden = "hidden"
 )
 
+// An event is prepared as a draft, then live, then ended.
+const (
+	Draft = "draft"
+	Live  = "live"
+	Ended = "ended"
+)
+
+// ReopenFor is how long an ended event can be opened again.
+const ReopenFor = 24 * time.Hour
+
+// MaxOptions is the most answers one question can offer.
+const MaxOptions = 6
+
 type Option struct {
 	ID    int64
 	Label string
@@ -35,22 +49,65 @@ type Poll struct {
 	Options  []Option
 }
 
+// Complete says whether a question can be asked. Unfinished ones are saved too.
+func (p Poll) Complete() bool {
+	seen := map[string]bool{}
+	for _, o := range p.Options {
+		seen[o.Label] = true
+	}
+	return p.Question != "" && len(p.Options) >= 2 && len(seen) == len(p.Options)
+}
+
 type Event struct {
 	ID      int64
+	Owner   int64
 	Title   string
 	Lang    string
 	Code    string
+	State   string
+	EndedAt int64
 	Current int64
 	Polls   []Poll
 }
 
-func (s *Store) CreateEvent(ctx context.Context, title, lang string, polls []Poll) (int64, error) {
+// Card is one line in a host's list of events.
+type Card struct {
+	ID        int64  `json:"id"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
+	Questions int    `json:"questions"`
+	Asked     int    `json:"asked"`
+	People    int    `json:"people"`
+	At        int64  `json:"at"` // when it ended, or was last edited
+}
+
+func (s *Store) Events(ctx context.Context, owner int64) ([]Card, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id, e.title, e.state, count(p.id), coalesce(sum(p.phase <> 'ready'), 0), e.people,
+			CASE e.state WHEN 'ended' THEN e.ended_at ELSE e.edited_at END AS at
+		FROM events e LEFT JOIN polls p ON p.event_id = e.id
+		WHERE e.owner = ? AND e.deleted_at = 0 GROUP BY e.id ORDER BY at DESC, e.id DESC`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cards := []Card{}
+	for rows.Next() {
+		var c Card
+		if err := rows.Scan(&c.ID, &c.Title, &c.State, &c.Questions, &c.Asked, &c.People, &c.At); err != nil {
+			return nil, err
+		}
+		cards = append(cards, c)
+	}
+	return cards, rows.Err()
+}
+
+func (s *Store) CreateEvent(ctx context.Context, owner int64, title, lang string, polls []Poll) (int64, error) {
 	for range 20 {
 		n, err := rand.Int(rand.Reader, big.NewInt(900000))
 		if err != nil {
 			return 0, err
 		}
-		id, err := s.createEvent(ctx, title, lang, fmt.Sprint(100000+n.Int64()), polls)
+		id, err := s.createEvent(ctx, owner, title, lang, fmt.Sprint(100000+n.Int64()), polls)
 		if err != nil && strings.Contains(err.Error(), "events.code") {
 			continue // that number is already in use
 		}
@@ -59,13 +116,13 @@ func (s *Store) CreateEvent(ctx context.Context, title, lang string, polls []Pol
 	return 0, errors.New("no free join number found")
 }
 
-func (s *Store) createEvent(ctx context.Context, title, lang, code string, polls []Poll) (int64, error) {
+func (s *Store) createEvent(ctx context.Context, owner int64, title, lang, code string, polls []Poll) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "INSERT INTO events (title, lang, code, created_at) VALUES (?, ?, ?, ?)", title, lang, code, time.Now().Unix())
+	res, err := tx.ExecContext(ctx, "INSERT INTO events (owner, title, lang, code, created_at, edited_at) VALUES (nullif(?1, 0), ?2, ?3, ?4, ?5, ?5)", owner, title, lang, code, time.Now().Unix())
 	if err != nil {
 		return 0, err
 	}
@@ -81,16 +138,190 @@ func (s *Store) createEvent(ctx context.Context, title, lang, code string, polls
 	return id, tx.Commit()
 }
 
-func (s *Store) AddPoll(ctx context.Context, event int64, p Poll) error {
+// edit runs changes to an event that has not ended, all together or not at all.
+func (s *Store) edit(ctx context.Context, event int64, change func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := addPoll(ctx, tx, event, p); err != nil {
+	if err := one(tx.ExecContext(ctx, "UPDATE events SET edited_at = ?, active_at = ?1 WHERE id = ? AND state <> 'ended' AND deleted_at = 0", time.Now().Unix(), event)); err != nil {
+		return err
+	}
+	if err := change(tx); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// one turns "nothing matched" into ErrNotFound.
+func one(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) Rename(ctx context.Context, event int64, title, lang string) error {
+	return s.edit(ctx, event, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE events SET title = ?, lang = ? WHERE id = ?", title, lang, event)
+		return err
+	})
+}
+
+// AddPoll puts a question at a place in the list, counted from 0, or last if
+// at is negative.
+func (s *Store) AddPoll(ctx context.Context, event int64, p Poll, at int) error {
+	return s.edit(ctx, event, func(tx *sql.Tx) error {
+		if err := addPoll(ctx, tx, event, p); err != nil || at < 0 {
+			return err
+		}
+		var id int64
+		if err := tx.QueryRowContext(ctx, "SELECT id FROM polls WHERE event_id = ? ORDER BY position DESC LIMIT 1", event).Scan(&id); err != nil {
+			return err
+		}
+		return place(ctx, tx, event, id, at)
+	})
+}
+
+// SavePoll replaces a question that has not been asked. Answers left from a
+// start that was undone go, because they may belong to different wording.
+func (s *Store) SavePoll(ctx context.Context, event int64, p Poll) error {
+	return s.edit(ctx, event, func(tx *sql.Tx) error {
+		if err := one(tx.ExecContext(ctx, "UPDATE polls SET question = ?, live = ? WHERE id = ? AND event_id = ? AND phase = 'ready'", p.Question, p.Live, p.ID, event)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM votes WHERE poll_id = ?", p.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM options WHERE poll_id = ?", p.ID); err != nil {
+			return err
+		}
+		return addOptions(ctx, tx, p.ID, p.Options)
+	})
+}
+
+func (s *Store) DeletePoll(ctx context.Context, event, poll int64) error {
+	return s.edit(ctx, event, func(tx *sql.Tx) error {
+		return one(tx.ExecContext(ctx, "DELETE FROM polls WHERE id = ? AND event_id = ? AND phase = 'ready'", poll, event))
+	})
+}
+
+func (s *Store) PlacePoll(ctx context.Context, event, poll int64, at int) error {
+	return s.edit(ctx, event, func(tx *sql.Tx) error { return place(ctx, tx, event, poll, at) })
+}
+
+func place(ctx context.Context, tx *sql.Tx, event, poll int64, at int) error {
+	rows, err := tx.QueryContext(ctx, "SELECT id FROM polls WHERE event_id = ? ORDER BY position", event)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var order []int64
+	found := false
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		if id == poll {
+			found = true
+		} else {
+			order = append(order, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !found {
+		return ErrNotFound
+	}
+	order = slices.Insert(order, min(max(at, 0), len(order)), poll)
+	// Two questions may never share a place, not even for a moment.
+	if _, err := tx.ExecContext(ctx, "UPDATE polls SET position = -position WHERE event_id = ?", event); err != nil {
+		return err
+	}
+	for i, id := range order {
+		if _, err := tx.ExecContext(ctx, "UPDATE polls SET position = ? WHERE id = ?", i+1, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) OpenEvent(ctx context.Context, event int64) error {
+	return one(s.db.ExecContext(ctx, "UPDATE events SET state = 'live', active_at = ? WHERE id = ? AND state = 'draft' AND deleted_at = 0", time.Now().Unix(), event))
+}
+
+// EndEvent also breaks the link between people and their answers for good.
+func (s *Store) EndEvent(ctx context.Context, event int64, people int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := one(tx.ExecContext(ctx, "UPDATE events SET state = 'ended', ended_at = ?, people = max(people, ?) WHERE id = ? AND state = 'live'", time.Now().Unix(), people, event)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE polls SET phase = 'hidden' WHERE event_id = ? AND phase = 'open'", event); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE votes SET participant = randomblob(16), seq = 0 WHERE poll_id IN (SELECT id FROM polls WHERE event_id = ?)", event); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ReopenEvent(ctx context.Context, event int64) error {
+	now := time.Now()
+	return one(s.db.ExecContext(ctx, "UPDATE events SET state = 'live', active_at = ? WHERE id = ? AND state = 'ended' AND deleted_at = 0 AND ended_at > ?", now.Unix(), event, now.Add(-ReopenFor).Unix()))
+}
+
+// CopyEvent makes a new draft with the same questions and none of the answers.
+func (s *Store) CopyEvent(ctx context.Context, event int64, title string) (int64, error) {
+	e, err := s.LoadEvent(ctx, event)
+	if err != nil {
+		return 0, err
+	}
+	return s.CreateEvent(ctx, e.Owner, title, e.Lang, e.Polls)
+}
+
+// DeleteEvent hides an event at once. Purge removes it for good a little
+// later, which leaves time to undo.
+func (s *Store) DeleteEvent(ctx context.Context, event int64) error {
+	return one(s.db.ExecContext(ctx, "UPDATE events SET deleted_at = ? WHERE id = ? AND state <> 'live' AND deleted_at = 0", time.Now().Unix(), event))
+}
+
+func (s *Store) RestoreEvent(ctx context.Context, event, owner int64) error {
+	return one(s.db.ExecContext(ctx, "UPDATE events SET deleted_at = 0 WHERE id = ? AND owner = ? AND deleted_at > 0", event, owner))
+}
+
+func (s *Store) Purge(ctx context.Context, deletedBefore time.Time) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM events WHERE deleted_at > 0 AND deleted_at < ?", deletedBefore.Unix())
+	return err
+}
+
+// Quiet lists live events whose host has done nothing since the given time.
+func (s *Store) Quiet(ctx context.Context, since time.Time) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM events WHERE state = 'live' AND active_at < ?", since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func addPoll(ctx context.Context, tx *sql.Tx, event int64, p Poll) error {
@@ -103,24 +334,20 @@ func addPoll(ctx context.Context, tx *sql.Tx, event int64, p Poll) error {
 	if err != nil {
 		return err
 	}
-	for i, o := range p.Options {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO options (poll_id, position, label) VALUES (?, ?, ?)", id, i+1, o.Label); err != nil {
+	return addOptions(ctx, tx, id, p.Options)
+}
+
+func addOptions(ctx context.Context, tx *sql.Tx, poll int64, options []Option) error {
+	for i, o := range options {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO options (poll_id, position, label) VALUES (?, ?, ?)", poll, i+1, o.Label); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) LatestEvent(ctx context.Context) (int64, error) {
-	return s.findEvent(ctx, "SELECT id FROM events ORDER BY id DESC LIMIT 1")
-}
-
-func (s *Store) EventByCode(ctx context.Context, code string) (int64, error) {
-	return s.findEvent(ctx, "SELECT id FROM events WHERE code = ?", code)
-}
-
-func (s *Store) findEvent(ctx context.Context, query string, args ...any) (id int64, err error) {
-	err = s.db.QueryRowContext(ctx, query, args...).Scan(&id)
+func (s *Store) EventByCode(ctx context.Context, code string) (id int64, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT id FROM events WHERE code = ? AND deleted_at = 0", code).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -129,14 +356,14 @@ func (s *Store) findEvent(ctx context.Context, query string, args ...any) (id in
 
 func (s *Store) LoadEvent(ctx context.Context, id int64) (Event, error) {
 	e := Event{ID: id}
-	err := s.db.QueryRowContext(ctx, "SELECT title, lang, code, current_poll FROM events WHERE id = ?", id).Scan(&e.Title, &e.Lang, &e.Code, &e.Current)
+	err := s.db.QueryRowContext(ctx, "SELECT coalesce(owner, 0), title, lang, code, state, ended_at, current_poll FROM events WHERE id = ? AND deleted_at = 0", id).Scan(&e.Owner, &e.Title, &e.Lang, &e.Code, &e.State, &e.EndedAt, &e.Current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	} else if err != nil {
 		return e, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.question, p.live, p.phase, o.id, o.label
-		FROM polls p JOIN options o ON o.poll_id = p.id WHERE p.event_id = ? ORDER BY p.position, o.position`, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.question, p.live, p.phase, coalesce(o.id, 0), coalesce(o.label, '')
+		FROM polls p LEFT JOIN options o ON o.poll_id = p.id WHERE p.event_id = ? ORDER BY p.position, o.position`, id)
 	if err != nil {
 		return e, err
 	}
@@ -151,14 +378,16 @@ func (s *Store) LoadEvent(ctx context.Context, id int64) (Event, error) {
 			e.Polls = append(e.Polls, p)
 		}
 		last := &e.Polls[len(e.Polls)-1]
-		last.Options = append(last.Options, o)
+		if o.ID != 0 { // a new question has no answers yet
+			last.Options = append(last.Options, o)
+		}
 	}
 	return e, rows.Err()
 }
 
 // Move changes a poll's phase and which poll is on screen, together or not at
 // all. It reports false if the poll was not in the expected phase.
-func (s *Store) Move(ctx context.Context, event, poll int64, from, to string, current int64) (bool, error) {
+func (s *Store) Move(ctx context.Context, event, poll int64, from, to string, current int64, people int) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -171,7 +400,7 @@ func (s *Store) Move(ctx context.Context, event, poll int64, from, to string, cu
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE events SET current_poll = ? WHERE id = ?", current, event); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE events SET current_poll = ?, active_at = ?, people = max(people, ?) WHERE id = ?", current, time.Now().Unix(), people, event); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()

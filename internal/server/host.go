@@ -17,23 +17,40 @@ import (
 	"thunderpoll/internal/store"
 )
 
-// host wraps everything only a signed-in host may reach.
+// host wraps everything only the owner of an event may reach.
 func (a *app) host(next func(http.ResponseWriter, *http.Request, *live.Event)) http.HandlerFunc {
+	return a.user(func(w http.ResponseWriter, r *http.Request, user store.User) {
+		e, err := a.owned(r, user)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		next(w, r, e)
+	})
+}
+
+// owned finds the event in the address. Someone else's looks like none at all.
+func (a *app) owned(r *http.Request, user store.User) (*live.Event, error) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	e, err := a.live.Get(r.Context(), id)
+	if err == nil && e.Owner() != user.ID {
+		return nil, store.ErrNotFound
+	}
+	return e, err
+}
+
+// user wraps everything that needs a signed-in host.
+func (a *app) user(next func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, err := a.signedIn(r); errors.Is(err, store.ErrNotFound) {
+		user, err := a.signedIn(r)
+		if errors.Is(err, store.ErrNotFound) {
 			refuse(w, http.StatusUnauthorized, "signInFirst")
 			return
 		} else if err != nil {
 			fail(w, err)
 			return
 		}
-		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		e, err := a.live.Get(r.Context(), id)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		next(w, r, e)
+		next(w, r, user)
 	}
 }
 
@@ -59,19 +76,40 @@ type order struct {
 	Question string
 	Options  []string
 	Live     bool
+	Title    string
+	Lang     string
+	At       *int
+}
+
+// read decodes a request from the host's pages, or answers it with an error.
+func read(w http.ResponseWriter, r *http.Request) (o order, ok bool) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&o); err != nil {
+		refuse(w, http.StatusBadRequest, "noConnection")
+		return o, false
+	}
+	return o, true
 }
 
 func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
-	var o order
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&o); err != nil {
-		http.Error(w, "unreadable request", http.StatusBadRequest)
+	o, ok := read(w, r)
+	if !ok {
 		return
 	}
 	// Once the host has pressed, finish the job even if their connection drops.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 	defer cancel()
+	place := -1
+	if o.At != nil {
+		place = *o.At
+	}
 	var err error
 	switch o.Do {
+	case "open":
+		err = e.OpenUp(ctx)
+	case "end":
+		err = e.End(ctx)
+	case "reopen":
+		err = e.Reopen(ctx)
 	case "start":
 		err = e.Start(ctx, o.Poll)
 	case "show":
@@ -80,18 +118,29 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 		err = e.Hide(ctx, o.Poll)
 	case "undo":
 		err = e.UndoStart(ctx, o.Poll)
-	case "add":
-		p, ok := o.newPoll()
+	case "rename":
+		title := strings.TrimSpace(o.Title)
+		if n := utf8.RuneCountInString(title); n == 0 || n > 100 || o.Lang != "en" && o.Lang != "ar" {
+			refuse(w, http.StatusBadRequest, "badTitle")
+			return
+		}
+		err = e.Change(ctx, func() error { return a.st.Rename(ctx, e.ID(), title, o.Lang) })
+	case "add", "edit":
+		p, ok := o.poll()
 		if !ok {
-			http.Error(w, "a question needs 2 to 6 different answers", http.StatusBadRequest)
+			refuse(w, http.StatusBadRequest, "addProblem")
 			return
 		}
-		err = e.AddPoll(ctx, p)
-	case "fresh":
-		if _, err = a.sampleEvent(ctx, a.language(r)); err == nil {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
+		err = e.Change(ctx, func() error {
+			if o.Do == "edit" {
+				return a.st.SavePoll(ctx, e.ID(), p)
+			}
+			return a.st.AddPoll(ctx, e.ID(), p, place)
+		})
+	case "remove":
+		err = e.Change(ctx, func() error { return a.st.DeletePoll(ctx, e.ID(), o.Poll) })
+	case "place":
+		err = e.Change(ctx, func() error { return a.st.PlacePoll(ctx, e.ID(), o.Poll, place) })
 	default:
 		http.Error(w, "unknown action", http.StatusBadRequest)
 		return
@@ -103,36 +152,116 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 	reply(w, `{"state":`+e.State(live.Host)+`}`)
 }
 
-func (o order) newPoll() (store.Poll, bool) {
-	p := store.Poll{Question: strings.TrimSpace(o.Question), Live: o.Live}
-	used := map[string]bool{}
+// poll reads a question as far as it is written. Unfinished ones are kept, so
+// nothing is lost while typing, but they cannot be started.
+func (o order) poll() (store.Poll, bool) {
+	p := store.Poll{ID: o.Poll, Question: strings.TrimSpace(o.Question), Live: o.Live}
 	for _, label := range o.Options {
-		label = strings.TrimSpace(label)
-		if label == "" {
+		if label = strings.TrimSpace(label); label != "" {
+			p.Options = append(p.Options, store.Option{Label: label})
+			if utf8.RuneCountInString(label) > 100 {
+				return p, false
+			}
+		}
+	}
+	return p, utf8.RuneCountInString(p.Question) <= 200 && len(p.Options) <= store.MaxOptions
+}
+
+func (a *app) cards(ctx context.Context, user store.User) (string, error) {
+	list, err := a.st.Events(ctx, user.ID)
+	if err != nil {
+		return "", err
+	}
+	for i, c := range list {
+		if c.State != store.Live {
 			continue
 		}
-		if used[label] || utf8.RuneCountInString(label) > 100 {
-			return p, false
+		list[i].People = 0
+		if e := a.live.Find(c.ID); e != nil {
+			list[i].People = e.People()
 		}
-		used[label] = true
-		p.Options = append(p.Options, store.Option{Label: label})
 	}
-	n := utf8.RuneCountInString(p.Question)
-	return p, n > 0 && n <= 200 && len(p.Options) >= 2 && len(p.Options) <= live.MaxOptions
+	b, err := json.Marshal(list)
+	return string(b), err
 }
 
-func (a *app) latest(ctx context.Context, lang string) (*live.Event, error) {
-	id, err := a.st.LatestEvent(ctx)
-	if errors.Is(err, store.ErrNotFound) {
-		id, err = a.sampleEvent(ctx, lang)
-	}
+func (a *app) listEvents(w http.ResponseWriter, r *http.Request, user store.User) {
+	list, err := a.cards(r.Context(), user)
 	if err != nil {
-		return nil, err
+		fail(w, err)
+		return
 	}
-	return a.live.Get(ctx, id)
+	reply(w, list)
 }
 
-func (a *app) sampleEvent(ctx context.Context, lang string) (int64, error) {
+func (a *app) newEvent(w http.ResponseWriter, r *http.Request, user store.User) {
+	o, ok := read(w, r)
+	if !ok {
+		return
+	}
+	lang := a.language(r)
+	title, polls := map[string]string{"en": "New event", "ar": "فعالية جديدة"}[lang], []store.Poll(nil)
+	if o.Do == "sample" {
+		title, polls = sample(lang)
+	}
+	id, err := a.st.CreateEvent(r.Context(), user.ID, title, lang, polls)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, fmt.Sprintf(`{"id":%d}`, id))
+}
+
+func (a *app) copyEvent(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	data, err := a.st.LoadEvent(r.Context(), e.ID())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	title := []rune(data.Title)
+	mark := map[string]string{"en": " (copy)", "ar": " (نسخة)"}[data.Lang]
+	title = title[:min(len(title), 100-utf8.RuneCountInString(mark))]
+	id, err := a.st.CopyEvent(r.Context(), e.ID(), string(title)+mark)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, fmt.Sprintf(`{"id":%d}`, id))
+}
+
+func (a *app) deleteEvent(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	if err := a.live.Delete(r.Context(), e.ID()); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) restoreEvent(w http.ResponseWriter, r *http.Request, user store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err := a.st.RestoreEvent(r.Context(), id, user.ID); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) eventResults(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	list, err := e.Results(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, string(b))
+}
+
+// sample is a ready-made event for trying things out.
+func sample(lang string) (string, []store.Poll) {
 	ask := func(q string, options ...string) store.Poll {
 		p := store.Poll{Question: q}
 		for _, o := range options {
@@ -143,19 +272,19 @@ func (a *app) sampleEvent(ctx context.Context, lang string) (int64, error) {
 	if lang == "ar" {
 		second := ask("ما أفضل وقت للاجتماعات؟", "الصباح", "بعد الظهر", "لا اجتماعات من فضلك")
 		second.Live = true
-		return a.st.CreateEvent(ctx, "فعالية تجريبية", "ar", []store.Poll{
+		return "فعالية تجريبية", []store.Poll{
 			ask("هل ننتقل إلى أسبوع عمل من أربعة أيام؟", "نعم، للجميع", "نعم، كتجربة أولاً", "لا، نبقى على خمسة أيام"),
 			second,
 			ask("كيف كانت هذه التجربة؟", "ممتازة", "جيدة", "تحتاج إلى تحسين"),
-		})
+		}
 	}
 	second := ask("When do meetings work best?", "Morning", "Afternoon", "No meetings, please")
 	second.Live = true
-	return a.st.CreateEvent(ctx, "Trial event", "en", []store.Poll{
+	return "Sample event", []store.Poll{
 		ask("Should we move to a 4-day week?", "Yes, for everyone", "Yes, as a trial first", "No, keep five days"),
 		second,
 		ask("How did this trial feel?", "Excellent", "Good", "Needs work"),
-	})
+	}
 }
 
 func (a *app) qrCode(w http.ResponseWriter, r *http.Request, e *live.Event) {

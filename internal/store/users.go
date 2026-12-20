@@ -25,7 +25,12 @@ func (s *Store) HasUsers(ctx context.Context) (yes bool, err error) {
 // CreateFirstUser makes the admin. Only one can ever win, even if two people
 // press the button together.
 func (s *Store) CreateFirstUser(ctx context.Context, username, login, password string) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO users (username, login, password, admin, created_at)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (username, login, password, admin, created_at)
 		SELECT ?, ?, ?, 1, ? WHERE NOT EXISTS (SELECT 1 FROM users)`, username, login, password, time.Now().Unix())
 	if err != nil {
 		return 0, err
@@ -35,7 +40,15 @@ func (s *Store) CreateFirstUser(ctx context.Context, username, login, password s
 	} else if n == 0 {
 		return 0, ErrSetupDone
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	// Trial events from before there were accounts.
+	if _, err := tx.ExecContext(ctx, "UPDATE events SET owner = ? WHERE owner IS NULL", id); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }
 
 func (s *Store) UserByLogin(ctx context.Context, login string) (User, error) {

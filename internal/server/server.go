@@ -49,7 +49,7 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 		return nil, err
 	}
 	a := &app{cfg: cfg, st: st, live: events, setupCode: setupCode, stopping: stopping, assets: map[string]asset{}, pages: map[string][]byte{}}
-	for _, name := range []string{"home", "phone", "host", "screen"} {
+	for _, name := range []string{"home", "phone", "host", "event", "screen"} {
 		page, err := fs.ReadFile(dist, name+".html")
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, errors.New("the screens are missing from this build; run scripts/build.sh")
@@ -91,7 +91,14 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 	mux.HandleFunc("GET /p/{code}/state", a.phone(a.phoneState))
 	mux.HandleFunc("POST /p/{code}/vote", a.phone(a.vote))
 	mux.HandleFunc("GET /host", a.hostPage)
-	mux.HandleFunc("GET /screen", a.screenPage)
+	mux.HandleFunc("GET /host/events/{id}", a.eventPage)
+	mux.HandleFunc("GET /screen/{id}", a.screenPage)
+	mux.HandleFunc("GET /host/events", a.user(a.listEvents))
+	mux.HandleFunc("POST /host/events", a.user(a.newEvent))
+	mux.HandleFunc("POST /host/events/{id}/copy", a.host(a.copyEvent))
+	mux.HandleFunc("POST /host/events/{id}/delete", a.host(a.deleteEvent))
+	mux.HandleFunc("POST /host/events/{id}/restore", a.user(a.restoreEvent))
+	mux.HandleFunc("GET /host/events/{id}/results", a.host(a.eventResults))
 	mux.HandleFunc("POST /host/signup", a.signUp)
 	mux.HandleFunc("POST /host/enter", a.enter)
 	mux.HandleFunc("POST /host/leave", a.leave)

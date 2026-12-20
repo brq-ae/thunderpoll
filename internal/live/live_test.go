@@ -19,10 +19,11 @@ func setup(t *testing.T, liveResults bool) (*store.Store, *Event) {
 	}
 	t.Cleanup(func() { st.Close() })
 	two := []store.Option{{Label: "one"}, {Label: "two"}}
-	id, err := st.CreateEvent(ctx, "Test", "ar", []store.Poll{{Question: "First?", Live: liveResults, Options: two}, {Question: "Second?", Options: two}})
+	id, err := st.CreateEvent(ctx, 0, "Test", "ar", []store.Poll{{Question: "First?", Live: liveResults, Options: two}, {Question: "Second?", Options: two}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	must(t, st.OpenEvent(ctx, id))
 	m := NewManager(st)
 	m.Grace = 300 * time.Millisecond
 	e, err := m.Get(ctx, id)
@@ -202,5 +203,28 @@ func TestPeopleAreCountedOnce(t *testing.T) {
 	refresh(t, e)
 	if n := *state(t, e, Host).People; n != 1 {
 		t.Fatalf("people later = %d, want 1", n)
+	}
+}
+
+func TestQuietEventsEndByThemselves(t *testing.T) {
+	st, e := setup(t, false)
+	ctx := context.Background()
+	m := NewManager(st)
+	tomorrow := time.Now().Add(25 * time.Hour)
+	held, err := m.Get(ctx, e.ID())
+	must(t, err)
+	phone := held.Subscribe(Phone, "a")
+	must(t, m.tidy(ctx, time.Now()))
+	must(t, m.tidy(ctx, tomorrow))
+	if s := state(t, held, Host); s.Stage != "live" {
+		t.Fatalf("ended while someone was there: %+v", s)
+	}
+	phone.Close()
+	held.mu.Lock()
+	clear(held.seen)
+	held.mu.Unlock()
+	must(t, m.tidy(ctx, tomorrow))
+	if s := state(t, held, Host); s.Stage != "ended" {
+		t.Fatalf("still live after a quiet day: %+v", s)
 	}
 }

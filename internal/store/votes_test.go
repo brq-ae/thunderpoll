@@ -15,7 +15,7 @@ func sample(t *testing.T) (*Store, Event) {
 	}
 	t.Cleanup(func() { s.Close() })
 	two := []Option{{Label: "one"}, {Label: "two"}}
-	id, err := s.CreateEvent(ctx, "Test", "en", []Poll{{Question: "First?", Options: two}, {Question: "Second?", Options: two}})
+	id, err := s.CreateEvent(ctx, 0, "Test", "en", []Poll{{Question: "First?", Options: two}, {Question: "Second?", Options: two}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestVoteRules(t *testing.T) {
 	if got := vote(Vote{e.ID, p.ID, one, 10, nil}); got != (Saved{}) {
 		t.Fatalf("vote before the start = %+v", got)
 	}
-	if ok, err := s.Move(ctx, e.ID, p.ID, PhaseReady, PhaseOpen, p.ID); !ok || err != nil {
+	if ok, err := s.Move(ctx, e.ID, p.ID, PhaseReady, PhaseOpen, p.ID, 1); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	steps := []struct {
@@ -65,7 +65,7 @@ func TestVoteRules(t *testing.T) {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
 	}
-	if ok, err := s.Move(ctx, e.ID, p.ID, PhaseOpen, PhaseShown, p.ID); !ok || err != nil {
+	if ok, err := s.Move(ctx, e.ID, p.ID, PhaseOpen, PhaseShown, p.ID, 1); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	if got := vote(Vote{e.ID, p.ID, one, 99, nil}); got != (Saved{two, 11, false}) {
@@ -80,7 +80,7 @@ func TestManyVotesAtOnceAreAllKept(t *testing.T) {
 	ctx := context.Background()
 	s, e := sample(t)
 	p := e.Polls[0]
-	if ok, err := s.Move(ctx, e.ID, p.ID, PhaseReady, PhaseOpen, p.ID); !ok || err != nil {
+	if ok, err := s.Move(ctx, e.ID, p.ID, PhaseReady, PhaseOpen, p.ID, 1); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	var wg sync.WaitGroup

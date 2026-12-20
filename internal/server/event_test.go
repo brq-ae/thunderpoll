@@ -61,8 +61,11 @@ func signIn(t *testing.T, base string) (browser, func(string) live.State) {
 	if code, body := b.form(t, "/host/signup", "code", "abcd efgh-jklm", "username", "Samir", "password", password); code != 204 {
 		t.Fatalf("signing up = %d %s", code, body)
 	}
-	if code, _, err := b.read("GET", "/host", "", ""); err != nil || code != 200 {
-		t.Fatalf("host page = %d, %v", code, err)
+	if code, body, err := b.read("POST", "/host/events", "", `{"do":"sample"}`); err != nil || code != 200 || body != `{"id":1}` {
+		t.Fatalf("sample event = %d %s %v", code, body, err)
+	}
+	if code, body, err := b.read("POST", "/host/events/1/do", "", `{"do":"open"}`); err != nil || code != 200 {
+		t.Fatalf("opening = %d %s %v", code, body, err)
 	}
 	return b, func(order string) live.State {
 		t.Helper()
@@ -87,13 +90,16 @@ func TestOnlyHostsCanRunEvents(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/host/events/1/do"}, {"GET", "/host/events/1/state"}, {"GET", "/host/events/1/live"},
 		{"GET", "/host/events/1/qr.svg"}, {"GET", "/screen/events/1/state"}, {"GET", "/screen/events/1/live"},
+		{"GET", "/host/events"}, {"POST", "/host/events"}, {"POST", "/host/events/1/copy"}, {"POST", "/host/events/1/delete"}, {"POST", "/host/events/1/restore"}, {"GET", "/host/events/1/results"},
 	} {
 		if code, _, err := stranger.read(c.method, c.path, "", `{"do":"start","poll":1}`); err != nil || code != 401 {
 			t.Errorf("%s %s = %d, %v", c.method, c.path, code, err)
 		}
 	}
-	if _, page, _ := stranger.read("GET", "/host", "", ""); strings.Contains(page, s.Code) {
-		t.Error("the host page tells strangers about the event")
+	for _, path := range []string{"/", "/host", "/host/events/1", "/screen/1"} {
+		if _, page, _ := stranger.read("GET", path, "", ""); strings.Contains(page, s.Code) || strings.Contains(page, s.Title) {
+			t.Errorf("%s tells strangers about the event", path)
+		}
 	}
 	if _, page, _ := stranger.read("GET", "/"+s.Code, "", ""); strings.Contains(page, "Afternoon") || strings.Contains(page, `"polls"`) {
 		t.Error("phones are told about later questions")
@@ -129,18 +135,32 @@ func TestQuestionTextCannotBreakThePage(t *testing.T) {
 
 func TestAddingQuestions(t *testing.T) {
 	srv, _ := running(t)
-	b, _ := signIn(t, srv.URL)
+	b, do := signIn(t, srv.URL)
 	for name, o := range map[string]order{
-		"no question":  {Question: " ", Options: []string{"a", "b"}},
-		"one answer":   {Question: "q", Options: []string{"a", " "}},
-		"same answers": {Question: "q", Options: []string{"a", "a "}},
-		"too many":     {Question: "q", Options: []string{"1", "2", "3", "4", "5", "6", "7"}},
-		"too long":     {Question: strings.Repeat("س", 201), Options: []string{"a", "b"}},
+		"too many": {Question: "q", Options: []string{"1", "2", "3", "4", "5", "6", "7"}},
+		"too long": {Question: strings.Repeat("س", 201), Options: []string{"a", "b"}},
 	} {
 		o.Do = "add"
 		body, _ := json.Marshal(o)
 		if code, _, _ := b.read("POST", "/host/events/1/do", "", string(body)); code != 400 {
 			t.Errorf("%s = %d", name, code)
+		}
+	}
+	// Unfinished questions are kept while typing, but cannot be started.
+	for name, o := range map[string]order{
+		"no question":  {Question: " ", Options: []string{"a", "b"}},
+		"one answer":   {Question: "q", Options: []string{"a", " "}},
+		"same answers": {Question: "q", Options: []string{"a", "a "}},
+	} {
+		o.Do = "add"
+		body, _ := json.Marshal(o)
+		s := do(string(body))
+		last := s.Polls[len(s.Polls)-1]
+		if last.Complete {
+			t.Errorf("%s counts as finished", name)
+		}
+		if code, _, _ := b.read("POST", "/host/events/1/do", "", fmt.Sprintf(`{"do":"start","poll":%d}`, last.ID)); code != 409 {
+			t.Errorf("starting one with %s = %d", name, code)
 		}
 	}
 }

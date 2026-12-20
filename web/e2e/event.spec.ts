@@ -35,7 +35,7 @@ async function pressUntil(page: Page, name: string | RegExp, done: () => Promise
   }).toPass();
 }
 
-async function event(browser: Browser, locale: Locale, colorScheme: 'light' | 'dark' = 'light') {
+async function event(browser: Browser, locale: Locale, colorScheme: 'light' | 'dark' = 'light', open = true) {
   const w = words[locale];
   const problems: string[] = [];
   const watch = (p: Page) => p.on('pageerror', (e) => problems.push(e.message)).on('console', (m) => {
@@ -45,11 +45,11 @@ async function event(browser: Browser, locale: Locale, colorScheme: 'light' | 'd
   const host = await desk.newPage();
   watch(host);
   await signIn(desk.request);
-  await host.goto('/host');
   // Every test gets its own event.
-  const id = await host.evaluate(() => JSON.parse(document.getElementById('boot')!.textContent!).id);
-  expect((await desk.request.post(`/host/events/${id}/do`, { data: { do: 'fresh' }, headers: { 'Accept-Language': locale } })).status()).toBe(204);
-  await host.reload();
+  const made = await desk.request.post('/host/events', { data: { do: 'sample' }, headers: { 'Accept-Language': locale } });
+  const { id } = await made.json();
+  if (open) expect((await desk.request.post(`/host/events/${id}/do`, { data: { do: 'open' } })).status()).toBe(200);
+  await host.goto(`/host/events/${id}`);
   const code: string = await host.evaluate(() => JSON.parse(document.getElementById('boot')!.textContent!).state.code);
   const join = async (options = {}) => {
     const context = await browser.newContext({ locale, colorScheme, viewport: { width: 320, height: 640 }, hasTouch: true, ...options });
@@ -62,10 +62,10 @@ async function event(browser: Browser, locale: Locale, colorScheme: 'light' | 'd
     const page = await desk.newPage();
     watch(page);
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto('/screen');
+    await page.goto(`/screen/${id}`);
     return page;
   };
-  return { w, host, code, join, openScreen, problems };
+  return { w, id, host, code, join, openScreen, problems };
 }
 
 for (const [locale, scheme] of [['en-GB', 'light'], ['ar-AE', 'light'], ['en-GB', 'dark'], ['ar-AE', 'dark']] as const) {
@@ -189,23 +189,105 @@ test('the QR code leads to the event', async ({ browser }) => {
   expect(jsQR(new Uint8ClampedArray(data), size, size)?.data).toBe(`http://localhost:12103/${code}`);
 });
 
-test('the host can add a question and undo a start', async ({ browser }) => {
+test('a start can be undone', async ({ browser }) => {
   const { w, host, join } = await event(browser, 'en-GB');
   const phone = await join();
-  await host.getByText('Add a question').click();
-  await host.getByLabel('Question', { exact: true }).fill('Tea or coffee?');
-  await host.getByLabel('Answer 1').fill('Tea');
-  await host.getByLabel('Answer 2').fill('Tea');
-  await press(host, 'Add to the list');
-  await expect(host.getByRole('alert')).toHaveText('Write a question and at least two different answers.');
-  await host.getByLabel('Answer 2').fill('Coffee');
-  await healthy(host, 'en-host-adding');
-  await press(host, 'Add to the list');
-  await expect(host.getByRole('listitem').filter({ hasText: 'Tea or coffee?' })).toContainText('Ready');
   await press(host, w.start);
   await expect(phone.getByRole('heading', { name: w.first })).toBeVisible();
   await pressUntil(host, w.undo, () => expect(phone.getByRole('heading', { name: w.in })).toBeVisible({ timeout: 1500 }));
 });
+
+test('preparing an event saves by itself, even through a lost connection', async ({ browser }) => {
+  const { host, join } = await event(browser, 'en-GB', 'light', false);
+  const early = await join();
+  await expect(early.getByRole('heading', { name: 'Almost time' })).toBeVisible();
+  await healthy(early, 'en-phone-early');
+  await host.getByLabel('Event name').fill('Team day');
+  await expect(host.getByText('✓ Saved')).toBeVisible();
+
+  const items = host.locator('ol > li');
+  await press(host, '+ Add a question');
+  await expect(items).toHaveCount(4);
+  await host.getByLabel('Question 4').fill('Tea or coffee?');
+  await host.getByLabel('Answer 1').fill('Tea');
+  await host.getByLabel('Answer 2').fill('Tea');
+  await press(host, 'Done');
+  await expect(items.last()).toContainText('at least two different answers');
+  await items.last().getByRole('button', { name: /^Edit/ }).click();
+  await host.context().setOffline(true);
+  await host.getByLabel('Answer 2').fill('Coffee');
+  await expect(host.getByText('Not saved yet. Trying again…')).toBeVisible();
+  await press(host, 'Done');
+  await expect(host.getByLabel('Answer 2')).toHaveValue('Coffee');
+  await host.context().setOffline(false);
+  await expect(items.last()).toContainText('Tea · Coffee');
+  await items.last().getByRole('button', { name: /^Edit/ }).click();
+  await healthy(host, 'en-host-editing');
+  await press(host, 'Done');
+
+  await items.last().getByRole('button', { name: /^Move up/ }).click();
+  await expect(items.nth(2)).toContainText('Tea or coffee?');
+  await items.nth(2).getByRole('button', { name: /^Delete/ }).click();
+  await expect(items).toHaveCount(3);
+  await press(host, 'Undo');
+  await expect(items.nth(2)).toContainText('Tea or coffee?');
+  await host.reload();
+  await expect(host.getByLabel('Event name')).toHaveValue('Team day');
+  await expect(items.nth(2)).toContainText('Tea · Coffee');
+  await host.evaluate(() => scrollTo(0, 0));
+  await healthy(host, 'en-host-prepare');
+
+  await press(host, 'Open the event');
+  await expect(early.getByRole('heading', { name: "You're in" })).toBeVisible();
+});
+
+test('words typed just before starting are the ones people see', async ({ browser }) => {
+  const { w, host, join } = await event(browser, 'en-GB');
+  const phone = await join();
+  await host.locator('ol > li').first().getByRole('button', { name: /^Edit/ }).click();
+  await host.getByLabel('Question 1').fill('Fresh words?');
+  await press(host, w.start);
+  await expect(phone.getByRole('heading', { name: 'Fresh words?' })).toBeVisible();
+});
+
+for (const locale of ['en-GB', 'ar-AE'] as const) {
+  test(`ending an event and looking after the list, ${locale}`, async ({ browser }) => {
+    const l = {
+      'en-GB': { end: 'End the event', sure: 'Press again to end it for everyone', over: 'This event has finished', thanks: 'Thank you for taking part!', again: 'Open it again', more: /^More/, copy: 'Make a copy', remove: 'Delete', undo: 'Undo', title: 'Sample event' },
+      'ar-AE': { end: 'إنهاء الفعالية', sure: 'اضغط مرة أخرى لإنهائها للجميع', over: 'انتهت الفعالية', thanks: 'شكرًا على المشاركة!', again: 'افتتاحها من جديد', more: /^المزيد/, copy: 'إنشاء نسخة', remove: 'حذف', undo: 'تراجع', title: 'فعالية تجريبية' },
+    }[locale];
+    const { w, id, host, join, openScreen } = await event(browser, locale);
+    const lang = locale.slice(0, 2);
+    const [phone, screen] = [await join(), await openScreen()];
+    await press(host, w.start);
+    await phone.getByRole('button', { name: w.option }).click();
+    await expect(phone.getByText(w.saved)).toBeVisible();
+    await host.goto('/host');
+    const row = (n: number) => host.locator('li', { has: host.locator(`a[href="/host/events/${n}"]`) });
+    await expect(row(id)).toContainText('1 / 3');
+    await healthy(host, `${lang}-events`);
+    await row(id).getByRole('link').click();
+
+    await press(host, l.end);
+    await pressUntil(host, l.sure, () => expect(host.getByRole('button', { name: l.again })).toBeVisible({ timeout: 1500 }));
+    await expect(phone.getByRole('heading', { name: l.over })).toBeVisible();
+    await expect(screen.getByRole('heading', { name: l.thanks })).toBeVisible();
+    await expect(host.getByText('100%')).toBeVisible();
+    await healthy(phone, `${lang}-phone-over`);
+    await healthy(host, `${lang}-host-results`);
+
+    await host.goto('/host');
+    await row(id).getByRole('button', { name: l.more }).click();
+    await press(host, l.copy);
+    await expect(row(id + 1)).toContainText(l.title);
+    await row(id).getByRole('button', { name: l.more }).click();
+    await healthy(host, `${lang}-events-more`);
+    await press(host, l.remove);
+    await expect(row(id)).toHaveCount(0);
+    await press(host, l.undo);
+    await expect(row(id)).toHaveCount(1);
+  });
+}
 
 test('the longest question still fits the big screen', async ({ browser }) => {
   const { host, openScreen } = await event(browser, 'ar-AE');

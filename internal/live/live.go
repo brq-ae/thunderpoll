@@ -56,12 +56,82 @@ func (m *Manager) Get(ctx context.Context, id int64) (*Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Event{st: m.st, grace: m.Grace, data: data, subs: map[*Sub]struct{}{}, streams: map[string]int{}, seen: map[string]time.Time{}}
+	e := &Event{id: data.ID, code: data.Code, st: m.st, grace: m.Grace, data: data, subs: map[*Sub]struct{}{}, streams: map[string]int{}, seen: map[string]time.Time{}}
 	if err := e.publish(ctx); err != nil {
 		return nil, err
 	}
 	m.events[id] = e
 	return e, nil
+}
+
+// Reload reads every event in memory again, after its owner changed.
+func (m *Manager) Reload(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.events {
+		if err := e.Change(ctx, func() error { return nil }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Find returns an event only if it is already in memory.
+func (m *Manager) Find(id int64) *Event {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.events[id]
+}
+
+func (m *Manager) Delete(ctx context.Context, id int64) error {
+	if err := m.st.DeleteEvent(ctx, id); errors.Is(err, store.ErrNotFound) {
+		return ErrNotNow
+	} else if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.events, id)
+	return nil
+}
+
+// Tidy ends forgotten events and removes deleted ones, until ctx is done.
+func (m *Manager) Tidy(ctx context.Context) {
+	tick := time.NewTicker(10 * time.Minute)
+	defer tick.Stop()
+	for {
+		if err := m.tidy(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			slog.Error("Tidying up failed", "error", err)
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (m *Manager) tidy(ctx context.Context, now time.Time) error {
+	if err := m.st.Purge(ctx, now.Add(-time.Hour)); err != nil {
+		return err
+	}
+	ids, err := m.st.Quiet(ctx, now.Add(-24*time.Hour))
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		e, err := m.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if e.Deserted() {
+			if err := e.End(ctx); err != nil {
+				return err
+			}
+			slog.Info("Ended an event that was quiet for a day")
+		}
+	}
+	return nil
 }
 
 func (m *Manager) ByCode(ctx context.Context, code string) (*Event, error) {
@@ -78,6 +148,8 @@ type view struct {
 }
 
 type Event struct {
+	id    int64
+	code  string
 	st    *store.Store
 	grace time.Duration
 
@@ -109,19 +181,26 @@ type listed struct {
 	Question string `json:"question"`
 	Phase    string `json:"phase"`
 	Live     bool   `json:"live"`
+	// For editing:
+	Options  []string `json:"options"`
+	Complete bool     `json:"complete"`
 }
 
 // State is what a device draws. Phones never receive results early: the fields
 // stay out of the message, rather than being hidden on the phone.
 type State struct {
-	Title    string   `json:"title"`
-	Phase    string   `json:"phase"` // waiting, open, closing, shown, hidden
-	Poll     *poll    `json:"poll,omitempty"`
-	Results  []int    `json:"results,omitempty"`
-	Answered *int     `json:"answered,omitempty"`
-	People   *int     `json:"people,omitempty"`
-	Code     string   `json:"code,omitempty"`
-	Polls    []listed `json:"polls,omitempty"`
+	Title    string `json:"title"`
+	Phase    string `json:"phase"` // soon, waiting, open, closing, shown, hidden, ended
+	Poll     *poll  `json:"poll,omitempty"`
+	Results  []int  `json:"results,omitempty"`
+	Answered *int   `json:"answered,omitempty"`
+	People   *int   `json:"people,omitempty"`
+	Code     string `json:"code,omitempty"`
+	// Only for the host:
+	Stage   string   `json:"stage,omitempty"` // draft, live, ended
+	Lang    string   `json:"lang,omitempty"`
+	EndedAt int64    `json:"endedAt,omitempty"`
+	Polls   []listed `json:"polls,omitempty"`
 }
 
 var letters = map[string][]string{
@@ -129,12 +208,32 @@ var letters = map[string][]string{
 	"ar": {"أ", "ب", "ج", "د", "هـ", "و"},
 }
 
-// MaxOptions is the most choices one poll can have.
-const MaxOptions = 6
+func (e *Event) ID() int64    { return e.id }
+func (e *Event) Code() string { return e.code }
+func (e *Event) Owner() int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.data.Owner
+}
 
-func (e *Event) ID() int64    { return e.data.ID }
-func (e *Event) Code() string { return e.data.Code }
-func (e *Event) Lang() string { return e.data.Lang }
+func (e *Event) Lang() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.data.Lang
+}
+
+func (e *Event) People() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.people()
+}
+
+// Deserted says whether nobody at all has the event open.
+func (e *Event) Deserted() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.subs) == 0 && e.people() == 0
+}
 
 func (e *Event) find(id int64) *store.Poll {
 	for i := range e.data.Polls {
@@ -162,7 +261,11 @@ func (e *Event) people() int {
 func (e *Event) publish(ctx context.Context) error {
 	phone := State{Title: e.data.Title, Phase: "waiting"}
 	answered := 0
-	if p := e.find(e.data.Current); p != nil {
+	if e.data.State == store.Draft {
+		phone.Phase = "soon"
+	} else if e.data.State == store.Ended {
+		phone.Phase = "ended"
+	} else if p := e.find(e.data.Current); p != nil {
 		counts, err := e.st.Counts(ctx, p.ID)
 		if err != nil {
 			return err
@@ -184,10 +287,15 @@ func (e *Event) publish(ctx context.Context) error {
 	}
 	people := e.people()
 	screen := phone
-	screen.Answered, screen.People, screen.Code = &answered, &people, e.data.Code
+	screen.Answered, screen.People, screen.Code = &answered, &people, e.code
 	host := screen
+	host.Stage, host.Lang, host.EndedAt = e.data.State, e.data.Lang, e.data.EndedAt
 	for _, p := range e.data.Polls {
-		host.Polls = append(host.Polls, listed{p.ID, p.Question, p.Phase, p.Live})
+		labels := []string{}
+		for _, o := range p.Options {
+			labels = append(labels, o.Label)
+		}
+		host.Polls = append(host.Polls, listed{p.ID, p.Question, p.Phase, p.Live, labels, p.Complete()})
 	}
 	for role, st := range [roles]State{Phone: phone, Screen: screen, Host: host} {
 		b, err := json.Marshal(st)
@@ -314,7 +422,7 @@ func (s *Sub) Close() {
 }
 
 func (e *Event) Vote(ctx context.Context, v store.Vote) (store.Saved, error) {
-	v.Event = e.data.ID
+	v.Event = e.id
 	saved, err := e.st.Vote(ctx, v)
 	if err == nil {
 		e.mu.Lock()
@@ -326,7 +434,7 @@ func (e *Event) Vote(ctx context.Context, v store.Vote) (store.Saved, error) {
 
 // move saves a change first and only then tells anyone about it.
 func (e *Event) move(ctx context.Context, p *store.Poll, to string, current int64) error {
-	ok, err := e.st.Move(ctx, e.data.ID, p.ID, p.Phase, to, current)
+	ok, err := e.st.Move(ctx, e.id, p.ID, p.Phase, to, current, e.people())
 	if err != nil {
 		return err
 	}
@@ -347,7 +455,7 @@ func (e *Event) Start(ctx context.Context, id int64) error {
 	if p != nil && p.Phase == store.PhaseOpen && e.data.Current == id {
 		return nil
 	}
-	if now := e.find(e.data.Current); p == nil || p.Phase != store.PhaseReady || now != nil && now.Phase == store.PhaseOpen {
+	if now := e.find(e.data.Current); p == nil || e.data.State != store.Live || !p.Complete() || p.Phase != store.PhaseReady || now != nil && now.Phase == store.PhaseOpen {
 		return ErrNotNow
 	}
 	return e.move(ctx, p, store.PhaseOpen, id)
@@ -357,7 +465,7 @@ func (e *Event) Show(ctx context.Context, id int64) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	p := e.find(id)
-	if p == nil || e.data.Current != id || p.Phase == store.PhaseReady {
+	if p == nil || e.data.State != store.Live || e.data.Current != id || p.Phase == store.PhaseReady {
 		return ErrNotNow
 	}
 	if p.Phase == store.PhaseShown || e.closing == id {
@@ -370,7 +478,7 @@ func (e *Event) Show(ctx context.Context, id int64) error {
 			e.mu.Unlock()
 			time.Sleep(e.grace)
 			e.mu.Lock()
-			p = e.find(id) // the list may have grown meanwhile
+			p = e.find(id) // the list may have changed meanwhile
 		}
 		e.closing = 0
 		if err != nil {
@@ -388,7 +496,7 @@ func (e *Event) Hide(ctx context.Context, id int64) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	p := e.find(id)
-	if p == nil || e.data.Current != id || p.Phase != store.PhaseShown && p.Phase != store.PhaseHidden {
+	if p == nil || e.data.State != store.Live || e.data.Current != id || p.Phase != store.PhaseShown && p.Phase != store.PhaseHidden {
 		return ErrNotNow
 	}
 	if p.Phase == store.PhaseHidden {
@@ -421,16 +529,83 @@ func (e *Event) UndoStart(ctx context.Context, id int64) error {
 	return e.move(ctx, p, store.PhaseReady, before)
 }
 
-func (e *Event) AddPoll(ctx context.Context, p store.Poll) error {
+// Change saves an edit and then shows everyone the event as it is now.
+func (e *Event) Change(ctx context.Context, edit func() error) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if err := e.st.AddPoll(ctx, e.data.ID, p); err != nil {
+	return e.change(ctx, edit)
+}
+
+func (e *Event) change(ctx context.Context, edit func() error) error {
+	if err := edit(); errors.Is(err, store.ErrNotFound) {
+		return ErrNotNow
+	} else if err != nil {
 		return err
 	}
-	data, err := e.st.LoadEvent(ctx, e.data.ID)
+	data, err := e.st.LoadEvent(ctx, e.id)
 	if err != nil {
 		return err
 	}
 	e.data = data
 	return e.publish(ctx)
+}
+
+func (e *Event) OpenUp(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.data.State == store.Live {
+		return nil
+	}
+	return e.change(ctx, func() error { return e.st.OpenEvent(ctx, e.id) })
+}
+
+func (e *Event) End(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.data.State == store.Ended {
+		return nil
+	}
+	if e.closing != 0 {
+		return ErrNotNow
+	}
+	return e.change(ctx, func() error { return e.st.EndEvent(ctx, e.id, e.people()) })
+}
+
+func (e *Event) Reopen(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.data.State == store.Live {
+		return nil
+	}
+	return e.change(ctx, func() error { return e.st.ReopenEvent(ctx, e.id) })
+}
+
+// Result is one finished question with its answers.
+type Result struct {
+	Question string   `json:"question"`
+	Options  []option `json:"options"`
+	Results  []int    `json:"results"`
+}
+
+// Results lists every question that was asked and is no longer open.
+func (e *Event) Results(ctx context.Context) ([]Result, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := []Result{}
+	for _, p := range e.data.Polls {
+		if p.Phase != store.PhaseShown && p.Phase != store.PhaseHidden {
+			continue
+		}
+		counts, err := e.st.Counts(ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		r := Result{Question: p.Question}
+		for i, o := range p.Options {
+			r.Options = append(r.Options, option{o.ID, o.Label, letters[e.data.Lang][i]})
+			r.Results = append(r.Results, counts[o.ID])
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }

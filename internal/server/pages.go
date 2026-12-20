@@ -98,25 +98,10 @@ func (a *app) phonePage(w http.ResponseWriter, r *http.Request) {
 	a.serve(w, r, http.StatusOK, "phone", a.language(r), first.String(), boot)
 }
 
+// hostPage is the list of events, or the way in.
 func (a *app) hostPage(w http.ResponseWriter, r *http.Request) {
-	a.privatePage(w, r, "host", live.Host)
-}
-
-func (a *app) screenPage(w http.ResponseWriter, r *http.Request) {
-	a.privatePage(w, r, "screen", live.Screen)
-}
-
-func (a *app) privatePage(w http.ResponseWriter, r *http.Request, name string, role live.Role) {
 	user, err := a.signedIn(r)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		fail(w, err)
-		return
-	}
-	if err != nil {
-		if name != "host" {
-			http.Redirect(w, r, "/host", http.StatusSeeOther)
-			return
-		}
+	if errors.Is(err, store.ErrNotFound) {
 		done, err := a.st.HasUsers(r.Context())
 		if err != nil {
 			fail(w, err)
@@ -124,9 +109,36 @@ func (a *app) privatePage(w http.ResponseWriter, r *http.Request, name string, r
 		}
 		a.serve(w, r, http.StatusOK, "host", a.language(r), "", fmt.Sprintf(`{"setup":%t}`, !done))
 		return
+	} else if err != nil {
+		fail(w, err)
+		return
 	}
-	e, err := a.latest(r.Context(), a.language(r))
+	list, err := a.cards(r.Context(), user)
 	if err != nil {
+		fail(w, err)
+		return
+	}
+	a.serve(w, r, http.StatusOK, "host", a.language(r), "", fmt.Sprintf(`{"username":%s,"events":%s}`, quoted(user.Username), list))
+}
+
+// eventPage is one event, for its owner: to prepare it, run it or look back.
+func (a *app) eventPage(w http.ResponseWriter, r *http.Request) { a.ownPage(w, r, "event", live.Host) }
+
+func (a *app) screenPage(w http.ResponseWriter, r *http.Request) {
+	a.ownPage(w, r, "screen", live.Screen)
+}
+
+func (a *app) ownPage(w http.ResponseWriter, r *http.Request, name string, role live.Role) {
+	user, err := a.signedIn(r)
+	var e *live.Event
+	if err == nil {
+		e, err = a.owned(r, user)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		// Signed out, deleted, or not theirs: the list explains all three.
+		http.Redirect(w, r, "/host", http.StatusSeeOther)
+		return
+	} else if err != nil {
 		fail(w, err)
 		return
 	}
@@ -134,5 +146,5 @@ func (a *app) privatePage(w http.ResponseWriter, r *http.Request, name string, r
 	if name == "screen" {
 		lang = e.Lang() // the room reads it, so it follows the event
 	}
-	a.serve(w, r, http.StatusOK, name, lang, "", fmt.Sprintf(`{"id":%d,"site":%s,"username":%s,"state":%s}`, e.ID(), quoted(a.cfg.URL()), quoted(user.Username), e.State(role)))
+	a.serve(w, r, http.StatusOK, name, lang, "", fmt.Sprintf(`{"id":%d,"site":%s,"state":%s}`, e.ID(), quoted(a.cfg.URL()), e.State(role)))
 }

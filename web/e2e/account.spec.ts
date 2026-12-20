@@ -36,7 +36,8 @@ test('signing up, in and out, and changing the password', async ({ browser }) =>
   await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
   await healthy(page, 'en-sign-up');
   await page.getByLabel('Password', { exact: true }).press('Enter');
-  await expect(page.getByRole('button', { name: /^Start:/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Create your first event' })).toBeVisible();
+  await healthy(page, 'en-first-event');
   expect(page.url()).not.toContain(setupCode);
 
   await page.getByText(`Account: ${username}`).click();
@@ -52,7 +53,7 @@ test('signing up, in and out, and changing the password', async ({ browser }) =>
   await expect(page.getByRole('alert')).toHaveText('The username or password is not right.');
   await healthy(page, 'en-sign-in');
   await enter(password);
-  await expect(page.getByRole('button', { name: /^Start:/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your events' })).toBeVisible();
 
   const change = async (from: string, to: string) => {
     await page.getByLabel('Current password').fill(from);

@@ -1,222 +1,212 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { other, t, type Text } from './i18n';
+  import { language, other, t, type Text } from './i18n';
   import Account from './lib/Account.svelte';
+  import Brand from './lib/Brand.svelte';
   import Credit from './lib/Credit.svelte';
   import Door from './lib/Door.svelte';
-  import { follow, type Listed, type State } from './lib/live';
+  import Toast from './lib/Toast.svelte';
+  import { toast } from './lib/toast.svelte';
 
-  type Props = { setup?: boolean; id?: number; site?: string; username?: string; state?: State };
-  let { setup = false, id, site, username = '', state: first }: Props = $props();
+  type Card = { id: number; title: string; state: 'draft' | 'live' | 'ended'; questions: number; asked: number; people: number; at: number };
+  let { setup = false, username = '', events: first }: { setup?: boolean; username?: string; events?: Card[] } = $props();
 
   // svelte-ignore state_referenced_locally
-  let s = $state.raw(first);
+  let events = $state.raw(first ?? []);
+  let more = $state(0);
   let problem = $state<Text | ''>('');
-  let copied = $state(false);
-  let sure = $state(false);
-  let question = $state('');
-  let answers = $state(['', '', '', '']);
-  let live = $state(false);
-  let busy = false;
-  let changed = 0;
+  let busy = $state(false);
+  const signedIn = $derived(!!username);
+  const heading = $derived(signedIn ? t('yourEvents') : t(setup ? 'signUpTitle' : 'signInTitle'));
+  const groups = $derived([
+    { state: 'live', name: t('liveNow') },
+    { state: 'draft', name: t('readyToRun') },
+    { state: 'ended', name: t('endedList') },
+  ].map((g) => ({ ...g, list: events.filter((e) => e.state === g.state) })).filter((g) => g.list.length));
 
-  const next = $derived(s?.polls?.find((p) => p.phase === 'ready'));
-  const heading = $derived(s?.title ?? t(setup ? 'signUpTitle' : 'signInTitle'));
-  const link = $derived(`${site}/${s?.code}`);
+  const day = new Intl.DateTimeFormat(language === 'ar' ? 'ar-AE-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long' });
+  const facts = (e: Card) => {
+    const when = day.format(e.at * 1000);
+    if (e.state === 'live') return `${t('people')}: ${e.people} · ${t('questions')}: ${e.asked} / ${e.questions}`;
+    if (e.state === 'draft') return `${t('questions')}: ${e.questions} · ${when}`;
+    return `${t('attended')}: ${e.people} · ${when}`;
+  };
 
-  onMount(() => (id ? follow(`/host/events/${id}`, { state: apply }) : undefined));
-
-  function apply(got: State) {
-    if (s && got.v < s.v) return;
-    if (got.phase !== s?.phase || got.poll?.id !== s?.poll?.id) changed = Date.now();
-    s = got;
-  }
-
-  async function send(url: string, body: BodyInit): Promise<Response | undefined> {
-    if (busy) return;
-    busy = true;
+  async function call(path: string, body?: object): Promise<any> {
     problem = '';
     try {
-      return await fetch(url, { method: 'POST', body, signal: AbortSignal.timeout(12_000) });
+      const res = await fetch(path, { ...(body && { method: 'POST', body: JSON.stringify(body) }), signal: AbortSignal.timeout(12_000) });
+      if (res.status === 401) location.reload();
+      if (res.ok) return res.status === 204 ? true : await res.json();
     } catch {
-      problem = 'noConnection';
-    } finally {
-      busy = false;
+      // no connection
+    }
+    problem = 'noConnection';
+  }
+
+  async function refresh() {
+    const list = await call('/host/events');
+    if (list) events = list;
+  }
+
+  // The list may be old after coming back from another page or a locked phone.
+  onMount(() => {
+    if (!signedIn) return;
+    const look = () => document.visibilityState === 'visible' && refresh();
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('pageshow', look);
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('pageshow', look);
+    };
+  });
+
+  async function create(kind: string) {
+    if (busy) return;
+    busy = true;
+    const made = await call('/host/events', { do: kind });
+    if (made) location.assign(`/host/events/${made.id}`);
+    else busy = false;
+  }
+
+  async function copy(e: Card) {
+    more = 0;
+    if (await call(`/host/events/${e.id}/copy`, {})) {
+      await refresh();
+      toast.show(t('eventCopied'));
     }
   }
 
-  async function act(order: object): Promise<boolean> {
-    const res = await send(`/host/events/${id}/do`, JSON.stringify(order));
-    if (!res) return false;
-    if (res.status === 401) location.reload();
-    if (res.status === 204) return true;
-    if (res.ok) apply((await res.json()).state);
-    else if (res.status === 400) problem = 'addProblem';
-    // "Not possible now" means something else just changed; the page shows it.
-    else if (res.status !== 409) problem = 'noConnection';
-    return res.ok;
+  async function remove(e: Card) {
+    more = 0;
+    if (!(await call(`/host/events/${e.id}/delete`, {}))) return;
+    events = events.filter((x) => x.id !== e.id);
+    toast.show(t('eventDeleted'), async () => {
+      await call(`/host/events/${e.id}/restore`, {});
+      refresh();
+    });
   }
-
-  // The big button changes its job after each press, so a quick second press
-  // would do something the host never asked for.
-  function press(order: object) {
-    if (Date.now() - changed > 700) act(order);
-  }
-
-  async function add(e: SubmitEvent) {
-    e.preventDefault();
-    if (await act({ do: 'add', question, options: answers, live })) {
-      question = '';
-      answers = ['', '', '', ''];
-      live = false;
-    }
-  }
-
-  async function copy() {
-    await navigator.clipboard.writeText(link);
-    copied = true;
-    setTimeout(() => (copied = false), 2000);
-  }
-
-  async function fresh() {
-    if (!sure) sure = true;
-    else if (await act({ do: 'fresh' })) location.reload();
-  }
-
-  const label = (p: Listed) => t(p.phase === 'ready' ? 'ready' : p.phase === 'open' ? 'openNow' : 'done');
 </script>
 
-<svelte:head><title>{s ? t('hostTitle') : heading}</title></svelte:head>
+<svelte:head><title>{heading}</title></svelte:head>
 
-<div class="page">
-  <header>
-    <h1 dir="auto">{heading}</h1>
-    <a href="/host?lang={other}" lang={other} hreflang={other}>{t('otherLanguage')}</a>
-  </header>
+<div class={['page', { wide: signedIn }]}>
+  <header><Brand /><a href="/host?lang={other}" lang={other} hreflang={other}>{t('otherLanguage')}</a></header>
   <main>
-    {#if !s}
+    <div class="title">
+      <h1>{heading}</h1>
+      {#if signedIn && events.length}<button class="new" onclick={() => create('empty')}>{t('newEvent')}</button>{/if}
+    </div>
+    {#if !signedIn}
       <Door {setup} />
     {:else}
-      <section class="now" aria-label={t('now')}>
-        <p class="quiet">{t('now')}</p>
-        <h2 dir="auto">{s.poll?.question ?? t('waitingRoom')}</h2>
-        <p>{t('people')}: <strong>{s.people}</strong>{#if s.poll}{' · '}{t('answered')}: <strong>{s.answered}</strong>{/if}</p>
-      </section>
-
-      {#if s.phase === 'open' && s.poll}
-        <button class="main" onclick={() => press({ do: 'show', poll: s?.poll?.id })}>{t('showResults')}</button>
-        <button onclick={() => press({ do: 'undo', poll: s?.poll?.id })}>{t('undoStart')}</button>
-      {:else if s.phase === 'closing'}
-        <button class="main" aria-disabled="true">{t('collecting')}</button>
+      {#each groups as g (g.state)}
+        <section aria-labelledby={g.state}>
+          <h2 id={g.state}>{g.name}</h2>
+          <ul class={g.state}>
+            {#each g.list as e (e.id)}
+              <li>
+                <div class="what"><strong dir="auto">{e.title}</strong><span class="quiet">{facts(e)}</span></div>
+                <a class="button" href="/host/events/{e.id}" aria-label="{t(e.state === 'live' ? 'goBack' : e.state === 'draft' ? 'open' : 'results')}: {e.title}">{t(e.state === 'live' ? 'goBack' : e.state === 'draft' ? 'open' : 'results')}</a>
+                {#if e.state !== 'live'}
+                  <button onclick={() => (more = more === e.id ? 0 : e.id)} aria-expanded={more === e.id} aria-label="{t('more')}: {e.title}">{t('more')}</button>
+                  {#if more === e.id}
+                    <div class="more">
+                      <button onclick={() => copy(e)}>{t('makeCopy')}</button>
+                      <button class="danger" onclick={() => remove(e)}>{t('remove')}</button>
+                    </div>
+                  {/if}
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </section>
       {:else}
-        {#if next}
-          <button class="main" onclick={() => press({ do: 'start', poll: next.id })}>{t('start')}: <span dir="auto">{next.question}</span></button>
-        {:else}
-          <p>{t('lastQuestion')}</p>
-        {/if}
-        {#if s.poll && s.phase === 'shown'}
-          <button onclick={() => press({ do: 'hide', poll: s?.poll?.id })}>{t('hideResults')}</button>
-        {:else if s.poll && s.phase === 'hidden'}
-          <button onclick={() => press({ do: 'show', poll: s?.poll?.id })}>{t('showAgain')}</button>
-        {/if}
-      {/if}
-
-      <section class="join">
-        <p dir="ltr"><strong>{link.replace(/^https?:\/\//, '')}</strong></p>
-        <a class="button" href="/screen" target="_blank">{t('openScreen')}</a>
-        <button onclick={copy}>{copied ? `✓ ${t('copied')}` : t('copyLink')}</button>
-      </section>
-
-      <section>
-        <h2>{t('questions')}</h2>
-        <ol>
-          {#each s.polls ?? [] as p (p.id)}
-            <li><span dir="auto">{p.question}</span> <span class="quiet">{label(p)}{p.live ? ` · ${t('liveResults')}` : ''}</span></li>
-          {/each}
-        </ol>
-      </section>
-
-      <details>
-        <summary>{t('addQuestion')}</summary>
-        <form onsubmit={add}>
-          <label for="question">{t('question')}</label>
-          <input id="question" bind:value={question} maxlength="200" dir="auto" required />
-          {#each answers as _, i}
-            <label for="answer{i}">{t('answer')} {i + 1}{i > 1 ? ` (${t('optional')})` : ''}</label>
-            <input id="answer{i}" bind:value={answers[i]} maxlength="100" dir="auto" required={i < 2} />
-          {/each}
-          <label class="check"><input type="checkbox" bind:checked={live} /> {t('liveHelp')}</label>
-          <button>{t('add')}</button>
-        </form>
-      </details>
-
-      <section>
-        <button onclick={fresh}>{sure ? t('freshConfirm') : t('fresh')}</button>
-        <p class="quiet">{t('freshHelp')}</p>
-      </section>
-
-      <Account {username} />
+        <div class="empty">
+          <h2>{t('firstEvent')}</h2>
+          <p class="quiet">{t('firstEventHelp')}</p>
+          <button class="main" onclick={() => create('empty')}>{t('newEvent')}</button>
+          <button onclick={() => create('sample')}>{t('trySample')}</button>
+        </div>
+      {/each}
       <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
+      <Account {username} />
     {/if}
   </main>
   <Credit />
 </div>
+<Toast />
 
 <style>
   .page {
     max-width: 40rem;
     margin: 0 auto;
-    padding: 1rem 1.25rem;
+    padding: 0.75rem 1.25rem;
   }
-  header {
+  .wide {
+    max-width: 56rem;
+  }
+  header,
+  .title {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 1rem;
+    gap: 0.75rem;
+  }
+  main {
+    display: grid;
+    gap: 1.25rem;
+    margin-block: 1rem;
   }
   h1 {
     margin: 0;
-    font-size: 1.5rem;
-    overflow-wrap: anywhere;
+    font-size: 1.75rem;
+    line-height: 1.25;
   }
-  h2 {
-    margin: 0;
-    font-size: 1.25rem;
-    overflow-wrap: anywhere;
+  section h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+    color: var(--dim);
   }
   a {
     padding-block: 0.625rem;
   }
-  main,
-  form {
-    display: grid;
-    gap: 0.75rem;
-    margin-block: 1rem;
-  }
-  form {
-    gap: 0.5rem;
-  }
   p {
     margin: 0;
   }
-  section {
-    display: grid;
-    gap: 0.5rem;
-    margin-block: 0.5rem;
+  .new {
+    background: var(--acc);
+    color: var(--on);
   }
-  .now {
-    padding: 1rem;
-    border-radius: 1rem;
-    background: var(--soft);
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-radius: 1.25rem;
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--hair);
   }
-  .join {
-    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.875rem 1rem;
   }
-  .join p {
-    grid-column: 1 / -1;
-    text-align: start;
-    font-size: 1.25rem;
+  li + li {
+    border-block-start: 1px solid var(--hair);
+  }
+  .what {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+  .what > * {
+    display: block;
     overflow-wrap: anywhere;
+  }
+  .what span {
+    font-size: 0.875rem;
   }
   .button {
     display: grid;
@@ -227,34 +217,53 @@
     background: var(--soft);
     color: var(--ink);
     font-weight: 600;
-    text-align: center;
     text-decoration: none;
   }
-  ol {
-    display: grid;
-    gap: 0.5rem;
-    margin: 0;
-    padding-inline-start: 1.5rem;
+  .live {
+    background: #1a102e;
+    color: #fff;
   }
-  li .quiet {
-    display: block;
-    font-size: 0.875rem;
+  .live .quiet {
+    color: #c9bedd;
   }
-  summary {
-    padding-block: 0.625rem;
-    font-weight: 600;
-    cursor: pointer;
+  .live strong {
+    font-size: 1.25rem;
   }
-  .check {
+  .live .button {
+    background: #f472b6;
+    color: #1a102e;
+  }
+  .more {
+    flex-basis: 100%;
     display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    min-height: 2.75rem;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
-  .check input {
-    flex: none;
-    width: 1.5rem;
-    height: 1.5rem;
-    accent-color: var(--acc);
+  .danger {
+    color: var(--no);
+  }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 1rem;
+    max-width: 24rem;
+    margin: 3rem auto;
+    text-align: center;
+  }
+  .empty h2 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+  @media (max-width: 30rem) {
+    .new {
+      width: 100%;
+    }
+    .what {
+      flex-basis: 100%;
+    }
+    li > button,
+    .button {
+      flex: 1;
+    }
   }
 </style>
