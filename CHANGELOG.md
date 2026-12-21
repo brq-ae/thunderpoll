@@ -2,6 +2,10 @@
 
 Every release is listed here, newest first.
 
+## v0.6.1 "New Spark", 2026-12-21
+
+- A new app icon: a speech bubble with a lightning bolt. It stands in until the final logo is chosen.
+
 ## v0.6.0 "Game On", 2026-12-20
 
 - Quiz questions, with a timer and points for being right and fast. People choose an answer or type it.
