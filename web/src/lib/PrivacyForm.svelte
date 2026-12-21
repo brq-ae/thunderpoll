@@ -24,8 +24,8 @@
   }
 </script>
 
-<details>
-  <summary>{t('privacyNotice')}{#if missing}: <span class="problem">{t('notFilledIn')}</span>{/if}</summary>
+<div class="panel">
+  <p class="head">{t('privacyNotice')}{#if missing}: <span class="problem">{t('notFilledIn')}</span>{/if}</p>
   <form onsubmit={save}>
     <p class="quiet">{t('privacyHelp')} <a href="/privacy">{t('privacySee')}</a></p>
     <label for="runs">{t('whoRuns')}</label>
@@ -37,13 +37,12 @@
   </form>
   <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
   <p role="status">{done ? `✓ ${t('savedNow')}` : ''}</p>
-</details>
+</div>
 
 <style>
-  summary {
+  .head {
     padding-block: 0.625rem;
     font-weight: 600;
-    cursor: pointer;
   }
   form {
     display: grid;

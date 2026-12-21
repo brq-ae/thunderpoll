@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -282,6 +283,52 @@ func (s *Store) SavePoll(ctx context.Context, event int64, p Poll) error {
 		}
 		return addOptions(ctx, tx, p.ID, p.Options)
 	})
+}
+
+// SetTimers changes the time limit of quiz questions that have not been asked.
+// Seconds of 0 keep each question's own time; strict nil keeps its own rule.
+// Answers are kept: only the timer changes, not the question.
+func (s *Store) SetTimers(ctx context.Context, event int64, polls []int64, seconds int, strict *bool) error {
+	if len(polls) == 0 || len(polls) > 500 {
+		return ErrNotFound
+	}
+	return s.edit(ctx, event, func(tx *sql.Tx) error {
+		changed := 0
+		for _, id := range polls {
+			res, err := tx.ExecContext(ctx, `UPDATE polls SET seconds = iif(?1 > 0, ?1, seconds), strict = coalesce(?2, strict)
+				WHERE id = ?3 AND event_id = ?4 AND phase = 'ready' AND kind IN ('quiz', 'typed')`, seconds, strict, id, event)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			changed += int(n)
+		}
+		if changed == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
+// MoreTime gives the quiz question that is open now a longer limit. It never
+// shortens one, so a repeated press changes nothing.
+func (s *Store) MoreTime(ctx context.Context, event, poll int64, seconds int) error {
+	return s.edit(ctx, event, func(tx *sql.Tx) error {
+		return one(tx.ExecContext(ctx, `UPDATE polls SET seconds = ?1 WHERE id = ?2 AND event_id = ?3 AND phase = 'open'
+			AND kind IN ('quiz', 'typed') AND seconds < ?1`, seconds, poll, event))
+	})
+}
+
+// TidyEvent removes a new event that was left without anything in it: still a
+// draft, no questions, and the name it was given when it was made.
+func (s *Store) TidyEvent(ctx context.Context, event int64, untitled []string) error {
+	names, _ := json.Marshal(untitled)
+	return one(s.db.ExecContext(ctx, `UPDATE events SET deleted_at = ?1 WHERE id = ?2 AND state = 'draft' AND deleted_at = 0
+		AND rehearses IS NULL AND title IN (SELECT value FROM json_each(?3))
+		AND NOT EXISTS (SELECT 1 FROM polls WHERE event_id = ?2)`, time.Now().Unix(), event, string(names)))
 }
 
 func (s *Store) DeletePoll(ctx context.Context, event, poll int64) error {

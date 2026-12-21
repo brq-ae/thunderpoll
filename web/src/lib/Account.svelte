@@ -24,8 +24,8 @@
   }
 </script>
 
-<details>
-  <summary>{t('account')}: <span dir="auto">{username}</span></summary>
+<div class="panel">
+  <p class="head">{t('account')}: <span dir="auto">{username}</span></p>
   <form onsubmit={change}>
     <input type="text" autocomplete="username" value={username} hidden />
     <Password id="old" label={t('currentPassword')} autocomplete="current-password" bind:value={old} />
@@ -35,13 +35,12 @@
   <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
   <p role="status">{done ? `✓ ${t('passwordChanged')}` : ''}</p>
   <button onclick={leave}>{t('signOut')}</button>
-</details>
+</div>
 
 <style>
-  summary {
+  .head {
     padding-block: 0.625rem;
     font-weight: 600;
-    cursor: pointer;
   }
   form {
     display: grid;
@@ -51,7 +50,7 @@
   p {
     margin: 0;
   }
-  details > button {
+  .panel > button {
     width: 100%;
     margin-block-start: 0.75rem;
   }

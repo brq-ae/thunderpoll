@@ -24,10 +24,30 @@
   let invite = $state(setup ? '' : invited);
   let more = $state(0);
   let ai = $state(false);
+  // Each part of the page has its own tab. Events always comes first.
+  type Tab = 'events' | 'account' | 'privacy' | 'hosts';
+  // Short names on the tabs, so four fit on a phone; the heading says more.
+  const tabs = $derived<{ id: Tab; name: Text; title: Text }[]>([
+    { id: 'events', name: 'tabEvents', title: 'yourEvents' },
+    { id: 'account', name: 'account', title: 'account' },
+    ...(privacy ? [{ id: 'privacy' as Tab, name: 'privacy' as Text, title: 'privacyNotice' as Text }] : []),
+    ...(hosts ? [{ id: 'hosts' as Tab, name: 'hosts' as Text, title: 'hosts' as Text }] : []),
+  ]);
+  let tab = $state<Tab>('events');
+  // Arrow keys move between tabs, as people expect from tabs elsewhere.
+  function keys(e: KeyboardEvent) {
+    const at = tabs.findIndex((x) => x.id === tab);
+    const step = { ArrowRight: 1, ArrowLeft: -1, Home: -at, End: tabs.length - 1 - at }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    const rtl = document.dir === 'rtl' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft');
+    tab = tabs[(at + (rtl ? -step : step) + tabs.length) % tabs.length]?.id ?? 'events';
+    document.getElementById(`tab-${tab}`)?.focus();
+  }
   let problem = $state<Text | ''>('');
   let busy = $state(false);
   const signedIn = $derived(!!username);
-  const heading = $derived(signedIn ? t('yourEvents') : t(resetCode && !signedIn ? 'resetTitle' : setup || invite ? 'signUpTitle' : 'signInTitle'));
+  const heading = $derived(signedIn ? t(tabs.find((x) => x.id === tab)?.title ?? 'yourEvents') : t(resetCode && !signedIn ? 'resetTitle' : setup || invite ? 'signUpTitle' : 'signInTitle'));
   const groups = $derived([
     { state: 'live', name: t('liveNow') },
     { state: 'draft', name: t('readyToRun') },
@@ -62,6 +82,17 @@
   onMount(() => {
     if (!signedIn) return;
     if (invited) toast.show(t('inviteForOthers'));
+    // Coming back from a discarded event: say so, and offer to undo it.
+    const query = new URLSearchParams(location.search);
+    const gone = query.get('discarded');
+    if (gone) {
+      query.delete('discarded');
+      history.replaceState(null, '', location.pathname + (query.size ? `?${query}` : '') + location.hash);
+      toast.show(t('eventDiscarded'), async () => {
+        await call(`/host/events/${Number(gone)}/restore`, {});
+        refresh();
+      });
+    }
     const look = () => {
       busy = false;
       if (document.visibilityState === 'visible') refresh();
@@ -129,9 +160,16 @@
 <div class={['page', { wide: signedIn }]}>
   <header><Brand /><a href="/host?lang={other}{location.hash}" lang={other} hreflang={other}>{t('otherLanguage')}</a></header>
   <main>
+    {#if signedIn}
+      <div class="tabs" role="tablist" aria-label={t('yourEvents')} tabindex="-1" onkeydown={keys}>
+        {#each tabs as x (x.id)}
+          <button role="tab" id="tab-{x.id}" aria-selected={tab === x.id} aria-controls="panel" tabindex={tab === x.id ? 0 : -1} onclick={() => (tab = x.id)}>{t(x.name)}</button>
+        {/each}
+      </div>
+    {/if}
     <div class="title">
       <h1>{heading}</h1>
-      {#if signedIn && events.length}
+      {#if signedIn && events.length && tab === 'events'}
         <div class="adds">
           <button aria-expanded={ai} onclick={() => (ai = !ai)}>{t('aiCreateOpen')}</button>
           <button class="new" onclick={() => create('empty')}>{t('newEvent')}</button>
@@ -143,7 +181,9 @@
     {:else if !signedIn}
       <Door {setup} bind:invite />
     {:else}
-      {#if ai}<AiPanel />{/if}
+     <div id="panel" class="panel" role="tabpanel" aria-labelledby="tab-{tab}">
+     {#if tab === 'events'}
+      {#if ai}<AiPanel done={() => (ai = false)} />{/if}
       {#each groups as g (g.state)}
         <section aria-labelledby={g.state}>
           <h2 id={g.state}>{g.name}</h2>
@@ -177,9 +217,14 @@
         </div>
       {/each}
       <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
-      {#if hosts}<Hosts first={hosts} />{/if}
-      {#if privacy}<PrivacyForm first={privacy} />{/if}
+     {:else if tab === 'hosts' && hosts}
+      <Hosts first={hosts} />
+     {:else if tab === 'privacy' && privacy}
+      <PrivacyForm first={privacy} />
+     {:else}
       <Account {username} />
+     {/if}
+     </div>
     {/if}
   </main>
   <Credit />
@@ -223,6 +268,36 @@
   }
   p {
     margin: 0;
+  }
+  .tabs {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(max-content, 1fr);
+    gap: 0.25rem;
+    padding: 0.25rem;
+    overflow-x: auto;
+    border-radius: 0.875rem;
+    background: var(--soft);
+  }
+  .tabs button {
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0.375rem;
+    font-size: 0.875rem;
+    border-radius: 0.625rem;
+    background: transparent;
+    color: var(--ink);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .tabs [aria-selected='true'] {
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.15), inset 0 0 0 1px var(--hair);
+  }
+  .panel {
+    display: grid;
+    gap: 1.25rem;
   }
   .adds {
     display: flex;

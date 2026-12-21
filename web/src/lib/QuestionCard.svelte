@@ -131,6 +131,9 @@
     </div>
     <div class="do">
       {#if !board}<button onclick={toggle} aria-label="{t('edit')}: {name}">{t('edit')}</button>{/if}
+      {#if p.kind === 'quiz' || p.kind === 'typed'}
+        <label class="tick"><input type="checkbox" checked={!!p.strict} onchange={(e) => act({ do: 'timers', polls: [p.id], strictSet: e.currentTarget.checked })} aria-label="{t('strictTick')}: {name}" /> <span aria-hidden="true">{t('strictTick')}</span></label>
+      {/if}
       <button onclick={() => move(-1)} aria-disabled={first ? 'true' : undefined} aria-label="{t('moveUp')}: {name}">↑</button>
       <button onclick={() => move(1)} aria-disabled={last ? 'true' : undefined} aria-label="{t('moveDown')}: {name}">↓</button>
       <button class="danger" onclick={remove} aria-label="{t('remove')}: {name}">{t('remove')}</button>
@@ -162,6 +165,23 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     margin-block-start: 0.625rem;
+  }
+  .tick {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+    border-radius: 0.75rem;
+    background: var(--soft);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tick input {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    accent-color: var(--acc);
   }
   .danger {
     color: var(--no);

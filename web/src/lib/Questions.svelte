@@ -8,6 +8,30 @@
   let open = $state(0);
   let busy = $state(false);
 
+  // Setting many timers at once, only on questions that have not started.
+  const timed = $derived(polls.filter((p) => p.phase === 'ready' && (p.kind === 'quiz' || p.kind === 'typed')));
+  let timing = $state(false);
+  let picked = $state<number[]>([]);
+  let seconds = $state(30);
+  let strict = $state(false);
+  let unpicked = $state(false);
+  const all = $derived(timed.length > 0 && timed.every((p) => picked.includes(p.id)));
+  function startTiming() {
+    timing = !timing;
+    picked = timed.map((p) => p.id);
+    seconds = timed[0]?.seconds ?? 30;
+    strict = timed[0]?.strict ?? false;
+    unpicked = false;
+  }
+  async function applyTimers() {
+    const ids = picked.filter((id) => timed.some((p) => p.id === id));
+    unpicked = !ids.length;
+    if (unpicked) return;
+    if ((await act({ do: 'timers', polls: ids, seconds, strictSet: strict })) !== 'ok') return;
+    timing = false;
+    toast.show(t('timersChanged'));
+  }
+
   // Only questions that were not asked yet can change places.
   const firstReady = $derived(polls.findIndex((p) => p.phase === 'ready'));
 
@@ -71,6 +95,30 @@
     {/if}
   </div>
   {#if hasQuiz}<p class="quiet">{t('quizHelp')}</p>{/if}
+  {#if timed.length}
+    <button class="timers" aria-expanded={timing} onclick={startTiming}>{t('setTimers')}</button>
+    {#if timing}
+      <div class="timing" role="group" aria-labelledby="timers-title">
+        <h3 id="timers-title">{t('setTimers')}</h3>
+        <p class="quiet">{t('timersHelp')}</p>
+        <label class="check"><input type="checkbox" checked={all} onchange={(e) => (picked = e.currentTarget.checked ? timed.map((p) => p.id) : [])} /> <strong>{t('selectAll')}</strong></label>
+        {#each timed as p (p.id)}
+          <label class="check"><input type="checkbox" value={p.id} bind:group={picked} /> <span><span class="quiet">{polls.indexOf(p) + 1}.</span> <span dir="auto">{label(p)}</span> <span class="quiet small">{p.seconds} {t('secondsShort')}{p.strict ? ` · ${t('strict')}` : ''}</span></span></label>
+        {/each}
+        <label for="timers-seconds">{t('timeToAnswer')}</label>
+        <select id="timers-seconds" bind:value={seconds}>
+          {#each [...new Set([10, 15, 20, 30, 45, 60, 90, 120, 180, 300, seconds])].sort((a, b) => a - b) as n}<option value={n}>{n}</option>{/each}
+        </select>
+        <fieldset>
+          <legend>{t('strictChoice')}</legend>
+          <label class="check"><input type="radio" name="timers-strict" value={true} bind:group={strict} /> {t('strictOn')}</label>
+          <label class="check"><input type="radio" name="timers-strict" value={false} bind:group={strict} /> {t('strictOff')}</label>
+        </fieldset>
+        <p class="problem" role="alert">{unpicked ? t('pickSome') : ''}</p>
+        <button class="apply" onclick={applyTimers}>{t('applyTimers')}</button>
+      </div>
+    {/if}
+  {/if}
 </section>
 
 <style>
@@ -104,6 +152,57 @@
   li {
     padding: 0.875rem 1rem;
     overflow-wrap: anywhere;
+  }
+  .timing {
+    display: grid;
+    gap: 0.5rem;
+    padding: 1rem;
+    border-radius: 1rem;
+    box-shadow: inset 0 0 0 1px var(--hair);
+  }
+  h3 {
+    margin: 0;
+    font-size: 1.125rem;
+  }
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    padding: 0;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    overflow-wrap: anywhere;
+  }
+  .check input {
+    flex: none;
+    width: 1.375rem;
+    height: 1.375rem;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--acc);
+  }
+  select {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--card);
+    font: inherit;
+    color: inherit;
+  }
+  .problem:empty {
+    display: none;
+  }
+  .apply {
+    background: var(--acc);
+    color: var(--on);
   }
   .small {
     display: block;

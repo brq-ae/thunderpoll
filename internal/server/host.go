@@ -98,6 +98,9 @@ type order struct {
 	// For audience questions:
 	Asked int64
 	Mode  string
+	// For setting many timers at once; a missing strict keeps each one's own.
+	Polls     []int64
+	StrictSet *bool `json:"strictSet"`
 }
 
 // read decodes a request from the host's pages, or answers it with an error.
@@ -190,6 +193,19 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 			}
 			return a.st.AddPoll(ctx, e.ID(), p, place)
 		})
+	case "timers":
+		if o.Seconds != 0 && (o.Seconds < 5 || o.Seconds > 300) {
+			refuse(w, http.StatusBadRequest, "addProblem")
+			return
+		}
+		err = e.Change(ctx, func() error { return a.st.SetTimers(ctx, e.ID(), o.Polls, o.Seconds, o.StrictSet) })
+	case "moreTime":
+		// The new total, not an amount to add, so a second press changes nothing.
+		if o.Seconds < 5 || o.Seconds > 600 {
+			refuse(w, http.StatusBadRequest, "addProblem")
+			return
+		}
+		err = e.Change(ctx, func() error { return a.st.MoreTime(ctx, e.ID(), o.Poll, o.Seconds) })
 	case "remove":
 		err = e.Change(ctx, func() error { return a.st.DeletePoll(ctx, e.ID(), o.Poll) })
 	case "place":
@@ -286,13 +302,16 @@ func (a *app) listEvents(w http.ResponseWriter, r *http.Request, user store.User
 	reply(w, list)
 }
 
+// untitled names a new event until the host names it.
+var untitled = map[string]string{"en": "New event", "ar": "فعالية جديدة"}
+
 func (a *app) newEvent(w http.ResponseWriter, r *http.Request, user store.User) {
 	o, ok := read(w, r)
 	if !ok {
 		return
 	}
 	lang := a.language(r)
-	title, polls := map[string]string{"en": "New event", "ar": "فعالية جديدة"}[lang], []store.Poll(nil)
+	title, polls := untitled[lang], []store.Poll(nil)
 	if o.Do == "sample" {
 		title, polls = sample(lang)
 	}
@@ -332,6 +351,15 @@ func (a *app) rehearse(w http.ResponseWriter, r *http.Request, e *live.Event) {
 
 func (a *app) deleteEvent(w http.ResponseWriter, r *http.Request, e *live.Event) {
 	if err := a.live.Delete(r.Context(), e.ID()); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// tidyEvent is sent when the host leaves an event: one left empty is removed.
+func (a *app) tidyEvent(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	if err := a.live.Discard(r.Context(), e.ID(), []string{untitled["en"], untitled["ar"]}); err != nil {
 		fail(w, err)
 		return
 	}

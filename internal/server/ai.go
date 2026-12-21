@@ -467,10 +467,14 @@ func instructions(current *aiEvent) string {
 
 HOW TO WORK WITH ME
 1. Read everything I give you: documents, slides, notes, or just a topic.
-2. Reply with ONE short plan and nothing else. The plan says: the event title; the language people will see (English or Arabic); how many questions; and the type of each question, in order, with the time limit of each quiz question. Suggest a good mix for my material, for example a warm-up poll, quiz questions, a leaderboard after a few quiz questions, a word cloud or open text, a scale for feedback, and a podium at the end. End the plan with: "Reply OK, or tell me what to change."
-3. Talk to me in the language I write to you in. Do not write the event yet.
-4. When I agree, in any words, write the event: ONE code block marked json that contains only the event, in the exact format below. Outside the code block write only one short line saying it is ready to paste into Thunderpoll.
-5. If I ask for changes afterwards, write the whole event again, in a new code block.
+2. Reply with ONE short plan and nothing else. The plan says: the event title; the language people will see (English or Arabic); how many questions; and the type of each question, in order. Suggest a good mix for my material, for example a warm-up poll, quiz questions, a leaderboard after a few quiz questions, a word cloud or open text, a scale for feedback, and a podium at the end.
+3. If the plan has "quiz" or "typed" questions, end the plan by asking me these two questions about their timer, in plain words:
+   a. How many seconds should people get to answer? Suggest 30, and more for long questions.
+   b. Should the time limit be strict? Explain: strict means answers stop the moment the timer ends; not strict means the timer is only a guide, and late answers still count until I move on.
+   I may answer once for all of them, or name questions that differ. Then end with: "Reply OK, or tell me what to change."
+4. Talk to me in the language I write to you in. Do not write the event yet.
+5. When I agree, in any words, write the event: ONE code block marked json that contains only the event, in the exact format below. Use my answers for "seconds" and "strict" on every "quiz" and "typed" question; if I did not answer, use 30 seconds and not strict. Outside the code block write only one short line saying it is ready to paste into Thunderpoll.
+6. If I ask for changes afterwards, write the whole event again, in a new code block.
 
 STRICT RULES FOR THE EVENT
 - Use exactly this format. Never add fields, types or comments of your own, and never leave out a required field.

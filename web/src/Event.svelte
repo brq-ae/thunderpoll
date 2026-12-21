@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { t, type Text } from './i18n';
+  import { language, t, type Text } from './i18n';
   import { Autosave, type Outcome } from './lib/autosave.svelte';
   import AiPanel from './lib/AiPanel.svelte';
   import Brand from './lib/Brand.svelte';
@@ -32,6 +32,7 @@
   let problem = $state<Text | ''>('');
   let sure = $state(false);
   let aiOpen = $state(false);
+  let discarding = $state(false);
   let early = $state(false);
   let changed = 0;
 
@@ -131,6 +132,40 @@
     if (s.rehearses && s.stage === 'ended') location.replace(`/host/events/${s.rehearses}`);
   });
 
+  // A new event left with nothing in it is not kept. The server checks again.
+  const empty = () => s.stage === 'draft' && !s.rehearsal && !polls.length && title === first.title;
+  const tidy = () => fetch(`/host/events/${id}/tidy`, { method: 'POST', keepalive: true }).catch(() => undefined);
+  onMount(() => {
+    const away = () => empty() && tidy();
+    window.addEventListener('pagehide', away);
+    return () => window.removeEventListener('pagehide', away);
+  });
+  async function back(e: MouseEvent) {
+    if (!empty() || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    await tidy();
+    location.assign('/host');
+  }
+
+  async function discard() {
+    if (!discarding) {
+      discarding = true;
+      return;
+    }
+    problem = '';
+    try {
+      await line;
+      const res = await fetch(`/host/events/${id}/delete`, { method: 'POST', signal: AbortSignal.timeout(12_000) });
+      if (!res.ok) throw new Error();
+      location.assign(`/host?discarded=${id}`);
+    } catch {
+      problem = 'noConnection';
+    }
+  }
+
+  // The new total is sent, so pressing twice by accident adds it only once.
+  const more = (by: number) => act({ do: 'moreTime', poll: s.poll?.id, seconds: Math.min((s.poll?.seconds ?? 0) + by, 600) });
+
   function end() {
     if (sure) press({ do: 'end' });
     else sure = true;
@@ -149,10 +184,20 @@
 {/snippet}
 
 <div class="page">
-  <header><Brand href="/host" /><a href="/host">{t('yourEvents')}</a></header>
+  <header><Brand href="/host" /><a class="back" href="/host" onclick={back}><span aria-hidden="true">{language === 'ar' ? '→' : '←'}</span> {t('yourEvents')}</a></header>
   <main>
     {#if s.stage === 'draft'}
-      <h1>{t('prepare')}</h1>
+      <div class="title">
+        <h1>{t('prepare')}</h1>
+        {#if !discarding}<button class="danger" onclick={discard}>{t('discardEvent')}</button>{/if}
+      </div>
+      {#if discarding}
+        <div class="discard" role="alert">
+          <p>{t('discardHelp')}</p>
+          <button class="danger" onclick={discard}>{t('discardSure')}</button>
+          <button onclick={() => (discarding = false)}>{t('keepIt')}</button>
+        </div>
+      {/if}
       <div class="name" onfocusout={naming.flush}>
         <label for="title">{t('eventName')}</label>
         <input id="title" bind:value={title} oninput={naming.touch} maxlength="100" dir="auto" />
@@ -187,7 +232,12 @@
         <h2 dir="auto">{s.poll ? s.poll.question || t(s.poll.kind === 'podium' ? 'podium' : 'leaderboard') : t('waitingRoom')}</h2>
         <p>{t('people')}: <strong>{s.people}</strong>{#if s.poll && s.poll.kind !== 'board' && s.poll.kind !== 'podium'}{' · '}{t('answered')}: <strong>{s.answered}</strong>{/if}</p>
         {#if s.phase === 'reading'}<p>{t('readingNow')}</p>{/if}
-        {#if quiz && s.phase === 'open'}<TimeBar {left} of={limit} />{/if}
+        {#if quiz && s.phase === 'open'}
+          <TimeBar {left} of={limit} />
+          <div class="more" role="group" aria-label={t('moreTime')}>
+            {#each [15, 30] as n}<button onclick={() => more(n)} aria-label="{t('moreTime')}: +{n} {t('secondsShort')}">+{n} {t('secondsShort')}</button>{/each}
+          </div>
+        {/if}
         {#if s.poll?.cancelled}<p>{t('notCounted')}</p>{:else if s.poll?.right !== undefined}<p>{t('gotRight')}: <strong>{s.poll.right}</strong></p>{/if}
       </section>
 
@@ -317,6 +367,48 @@
     height: 1.375rem;
     margin: 0;
     accent-color: var(--acc);
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 0.875rem;
+    border-radius: 999px;
+    background: var(--soft);
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .title {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .danger {
+    color: var(--no);
+  }
+  .discard {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem;
+    padding: 1rem;
+    border-radius: 1rem;
+    box-shadow: inset 0 0 0 2px var(--no);
+  }
+  .discard p {
+    grid-column: 1 / -1;
+  }
+  .more {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .more button {
+    flex: 1;
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--hair);
   }
   .rehearsal {
     padding: 1rem;

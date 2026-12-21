@@ -88,7 +88,10 @@
 </script>
 
 <section class="ai" aria-labelledby="ai-title">
-  <h2 id="ai-title">{t(event ? 'aiAddTitle' : 'aiCreateTitle')}</h2>
+  <div class="top">
+    <h2 id="ai-title">{t(event ? 'aiAddTitle' : 'aiCreateTitle')}</h2>
+    {#if done}<button class="x" onclick={done} aria-label={t('close')} title={t('close')}>✕</button>{/if}
+  </div>
   <ol class="steps">
     <li>
       <p>{t(event ? 'aiStepCopyEvent' : 'aiStepCopy')}</p>
@@ -142,6 +145,21 @@
 </section>
 
 <style>
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .x {
+    flex: none;
+    width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 1.125rem;
+    line-height: 1;
+  }
   .ai {
     display: grid;
     gap: 0.75rem;

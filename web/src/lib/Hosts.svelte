@@ -66,8 +66,8 @@
   }
 </script>
 
-<details>
-  <summary>{t('hosts')}: {list.people.length}</summary>
+<div class="panel">
+  <p class="head">{t('hosts')}: {list.people.length}</p>
   <p class="quiet">{t('hostsHelp')}</p>
   <ul>
     {#each list.people as p (p.id)}
@@ -97,13 +97,12 @@
   {/if}
   <button class="invite" onclick={invite}>+ {t(link ? 'inviteAnother' : 'inviteHost')}</button>
   <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
-</details>
+</div>
 
 <style>
-  summary {
+  .head {
     padding-block: 0.625rem;
     font-weight: 600;
-    cursor: pointer;
   }
   p {
     margin: 0;

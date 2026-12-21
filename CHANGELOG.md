@@ -2,6 +2,16 @@
 
 Every release is listed here, newest first.
 
+## v0.13.0 "Second Wind", 2026-12-21
+
+- Your events has tabs: Events, Account, Privacy and Hosts, instead of one long page.
+- A clear "← Your events" button inside each event, and an ✕ to close the AI box.
+- Discard a draft event from its top, with undo. A new event you leave empty is no longer kept.
+- Set timers: change the seconds and the strict rule of many quiz questions at once, before they start.
+- A Strict tick on each quiz question, next to its other buttons.
+- +15 s and +30 s while a quiz question runs, for every phone and the big screen at once.
+- The AI now asks you how many seconds timed questions get, and whether the limit is strict.
+
 ## v0.12.0 "Ghostwriter", 2026-12-21
 
 - Create with AI: copy the instructions, give them to any AI chat with your material, and paste its answer back. The AI suggests a plan first, and writes the event when you agree.

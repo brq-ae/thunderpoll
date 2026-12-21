@@ -110,6 +110,20 @@ func (m *Manager) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
+// Discard removes a new event that was left empty. Anything else is kept, and
+// that is not a mistake, so it says nothing.
+func (m *Manager) Discard(ctx context.Context, id int64, untitled []string) error {
+	if err := m.st.TidyEvent(ctx, id, untitled); errors.Is(err, store.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.events, id)
+	return nil
+}
+
 // Rehearse starts a fresh rehearsal of a draft. An earlier one is over then.
 func (m *Manager) Rehearse(ctx context.Context, id int64) (int64, error) {
 	old, err := m.st.Rehearsals(ctx, id)
