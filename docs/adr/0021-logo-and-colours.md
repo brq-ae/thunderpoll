@@ -10,7 +10,7 @@
 - The default colours come from the logo: violet #5E52D9 and yellow #FFC602, on night blue #15133A.
 - Light mode: light backgrounds, night blue text, violet buttons with white text (5.7:1).
 - Dark mode: night blue background, yellow buttons with night blue text. Violet is too dim to read on a dark background, so yellow leads there.
-- Answer options keep their own distinct colours and letters, never only brand colours.
+- Answer colours, in order: violet, yellow, sky #3CB4F0, coral #FF6F91, mint #2CCF95, orange #FF9A3C (v0.11.1). The letter on each is white on violet and night blue on the others, for contrast. Letters always come with the colours.
 - The theme picker will let hosts change all of this from the website.
 
 ## Still to do

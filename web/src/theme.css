@@ -111,9 +111,11 @@ input:not([type='checkbox']) {
   white-space: nowrap;
 }
 
-.c0 { --c: #1f5fbf; }
-.c1 { --c: #a84300; }
-.c2 { --c: #00706b; }
-.c3 { --c: #5e52d9; }
-.c4 { --c: #9d174d; }
-.c5 { --c: #4b5563; }
+/* Answer colours: the two logo colours first, then bright friends of theirs.
+   --t is the letter on top, chosen for contrast. Letters always come too. */
+.c0 { --c: var(--violet); --t: #fff; }
+.c1 { --c: var(--sun); --t: var(--night); }
+.c2 { --c: #3cb4f0; --t: var(--night); }
+.c3 { --c: #ff6f91; --t: var(--night); }
+.c4 { --c: #2ccf95; --t: var(--night); }
+.c5 { --c: #ff9a3c; --t: var(--night); }

@@ -44,7 +44,7 @@
   height: 2.125rem;
   border-radius: 0.5rem;
   background: var(--c);
-  color: #fff;
+  color: var(--t);
 }
 
 .phone .option span {

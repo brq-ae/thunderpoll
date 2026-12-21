@@ -42,7 +42,7 @@
     height: 1.7em;
     border-radius: 0.4em;
     background: var(--c);
-    color: #fff;
+    color: var(--t);
   }
   .label {
     flex: 1;

@@ -2,6 +2,10 @@
 
 Every release is listed here, newest first.
 
+## v0.11.1 "Six Shades", 2026-12-21
+
+- New answer colours to match the logo: violet, yellow, sky, coral, mint and orange. Each letter is chosen to stay easy to read on its colour.
+
 ## v0.11.0 "True Colours", 2026-12-21
 
 - The final logo: a lightning bolt and a speech-bubble P, in violet and yellow.
