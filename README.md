@@ -2,7 +2,7 @@
 
 Live polls, quizzes and questions for any audience, on your own server. English and Arabic.
 
-**Early development.** You can prepare, rehearse and run events with live polls, scales, word clouds, open text, quizzes and audience questions: phones join by QR code or number, the host runs the questions, and a big screen shows them.
+**Early development.** You can prepare, rehearse and run events with live polls, scales, word clouds, open text, quizzes and audience questions: write events with any AI from your own material, phones join by QR code or number, the host runs the questions, and a big screen shows them.
 
 ## Build and check
 

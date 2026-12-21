@@ -2,6 +2,13 @@
 
 Every release is listed here, newest first.
 
+## v0.12.0 "Ghostwriter", 2026-12-21
+
+- Create with AI: copy the instructions, give them to any AI chat with your material, and paste its answer back. The AI suggests a plan first, and writes the event when you agree.
+- See a preview before anything is made. If something is wrong, Thunderpoll says what, in words you can pass back to the AI.
+- Copy for AI: any event can go to an AI with the instructions, to improve it or add to it.
+- Add questions with AI, before an event starts. Questions the event has already are never changed or added twice.
+
 ## v0.11.1 "Six Shades", 2026-12-21
 
 - New answer colours to match the logo: violet, yellow, sky, coral, mint and orange. Each letter is chosen to stay easy to read on its colour.

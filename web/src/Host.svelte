@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { day, other, t, type Text } from './i18n';
   import Account from './lib/Account.svelte';
+  import AiPanel from './lib/AiPanel.svelte';
   import Brand from './lib/Brand.svelte';
   import Credit from './lib/Credit.svelte';
   import Door from './lib/Door.svelte';
@@ -22,6 +23,7 @@
   // svelte-ignore state_referenced_locally
   let invite = $state(setup ? '' : invited);
   let more = $state(0);
+  let ai = $state(false);
   let problem = $state<Text | ''>('');
   let busy = $state(false);
   const signedIn = $derived(!!username);
@@ -96,6 +98,19 @@
     }
   }
 
+  // The event and the instructions, for an AI to work on.
+  async function forAI(e: Card) {
+    more = 0;
+    const r = await fetch(`/host/events/${e.id}/ai`).catch(() => undefined);
+    if (!r?.ok) return toast.show(t('noConnection'));
+    try {
+      await navigator.clipboard.writeText(await r.text());
+      toast.show(t('aiCopied'));
+    } catch {
+      toast.show(t('aiCopyFailed'));
+    }
+  }
+
   async function remove(e: Card) {
     more = 0;
     if (!(await call(`/host/events/${e.id}/delete`, {}))) return;
@@ -116,13 +131,19 @@
   <main>
     <div class="title">
       <h1>{heading}</h1>
-      {#if signedIn && events.length}<button class="new" onclick={() => create('empty')}>{t('newEvent')}</button>{/if}
+      {#if signedIn && events.length}
+        <div class="adds">
+          <button aria-expanded={ai} onclick={() => (ai = !ai)}>{t('aiCreateOpen')}</button>
+          <button class="new" onclick={() => create('empty')}>{t('newEvent')}</button>
+        </div>
+      {/if}
     </div>
     {#if !signedIn && resetCode}
       <Reset code={resetCode} />
     {:else if !signedIn}
       <Door {setup} bind:invite />
     {:else}
+      {#if ai}<AiPanel />{/if}
       {#each groups as g (g.state)}
         <section aria-labelledby={g.state}>
           <h2 id={g.state}>{g.name}</h2>
@@ -137,6 +158,7 @@
                     <div class="more">
                       {#if e.state === 'draft'}<button onclick={() => rehearse(e)}>{t('rehearse')}</button>{/if}
                       <button onclick={() => copy(e)}>{t('makeCopy')}</button>
+                      <button onclick={() => forAI(e)}>{t('aiCopyEvent')}</button>
                       <button class="danger" onclick={() => remove(e)}>{t('remove')}</button>
                     </div>
                   {/if}
@@ -151,6 +173,7 @@
           <p class="quiet">{t('firstEventHelp')}</p>
           <button class="main" onclick={() => create('empty')}>{t('newEvent')}</button>
           <button onclick={() => create('sample')}>{t('trySample')}</button>
+          {#if !ai}<button onclick={() => (ai = true)}>{t('aiCreateOpen')}</button>{/if}
         </div>
       {/each}
       <p class="problem" role="alert">{problem ? t(problem) : ''}</p>
@@ -200,6 +223,11 @@
   }
   p {
     margin: 0;
+  }
+  .adds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
   .new {
     background: var(--acc);

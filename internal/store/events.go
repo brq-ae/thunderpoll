@@ -248,6 +248,25 @@ func (s *Store) AddPoll(ctx context.Context, event int64, p Poll, at int) error 
 	})
 }
 
+// AddPolls puts questions at the end of an event that has not started, all or
+// none. Questions already there are never touched.
+func (s *Store) AddPolls(ctx context.Context, event int64, polls []Poll) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := one(tx.ExecContext(ctx, "UPDATE events SET edited_at = ?1, active_at = ?1 WHERE id = ?2 AND state = 'draft' AND deleted_at = 0 AND rehearses IS NULL", time.Now().Unix(), event)); err != nil {
+		return err
+	}
+	for _, p := range polls {
+		if err := addPoll(ctx, tx, event, p); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // SavePoll replaces a question that has not been asked. Answers left from a
 // start that was undone go, because they may belong to different wording.
 func (s *Store) SavePoll(ctx context.Context, event int64, p Poll) error {

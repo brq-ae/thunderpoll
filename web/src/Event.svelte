@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { t, type Text } from './i18n';
   import { Autosave, type Outcome } from './lib/autosave.svelte';
+  import AiPanel from './lib/AiPanel.svelte';
   import Brand from './lib/Brand.svelte';
   import { Clock, sync } from './lib/clock.svelte';
   import Credit from './lib/Credit.svelte';
@@ -30,6 +31,7 @@
   let lang = $state(first.lang ?? 'en');
   let problem = $state<Text | ''>('');
   let sure = $state(false);
+  let aiOpen = $state(false);
   let early = $state(false);
   let changed = 0;
 
@@ -162,6 +164,8 @@
         <SaveStatus save={naming} refused="badTitle" />
       </div>
       <Questions {polls} {act} />
+      <button class="ai-open" aria-expanded={aiOpen} onclick={() => (aiOpen = !aiOpen)}>{t('aiAddOpen')}</button>
+      {#if aiOpen}<AiPanel event={id} done={() => (aiOpen = false)} />{/if}
       <section class="ready">
         <button class="main" onclick={() => press({ do: 'open' })}>{t('openEvent')}</button>
         <p class="quiet">{t('openHelp')}</p>
