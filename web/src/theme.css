@@ -1,18 +1,23 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f8fafc, #1a102e);
-  --ink: light-dark(#1a102e, #f8f5fc);
-  --dim: light-dark(#5b5270, #c9bedd);
-  --link: light-dark(#6b21a8, #f472b6);
-  --card: light-dark(#fff, #2d1b4e);
-  --soft: light-dark(#f1ecf7, #3b2763);
-  --line: light-dark(#85779c, #9a86bd);
-  --hair: light-dark(#ddd3e8, #4a3670);
-  --acc: light-dark(#d6247d, #f472b6);
-  --on: light-dark(#fff, #1a102e);
+  /* The two logo colours, and the night blue they sit on. */
+  --violet: #5e52d9;
+  --sun: #ffc602;
+  --night: #15133a;
+  --bg: light-dark(#f7f7fc, var(--night));
+  --ink: light-dark(var(--night), #f6f5ff);
+  --dim: light-dark(#53507a, #c1bde8);
+  --link: light-dark(#4a3ec7, #b3acff);
+  --card: light-dark(#fff, #211e52);
+  --soft: light-dark(#edecfb, #2d2a68);
+  --line: light-dark(#8682b5, #8f89cc);
+  --hair: light-dark(#dcdaf3, #3b377e);
+  /* Violet leads in light mode, yellow in dark mode, where violet is too dim. */
+  --acc: light-dark(var(--violet), var(--sun));
+  --on: light-dark(#fff, var(--night));
   --ok: light-dark(#18703c, #5fd08a);
   --no: light-dark(#b3261e, #ff9a90);
-  --grad: linear-gradient(90deg, #6b21a8, #e62e8a, #f472b6);
+  --grad: linear-gradient(90deg, var(--violet) 0 72%, var(--sun) 72%);
   font: 100%/1.5 system-ui, sans-serif;
   background: var(--bg);
   color: var(--ink);
@@ -92,8 +97,8 @@ input:not([type='checkbox']) {
   margin: 0 0 0.5rem;
   padding: 0.125rem 0.75rem;
   border-radius: 1rem;
-  background: #f472b6;
-  color: #1a102e;
+  background: var(--sun);
+  color: var(--night);
   font-weight: 700;
 }
 
@@ -109,6 +114,6 @@ input:not([type='checkbox']) {
 .c0 { --c: #1f5fbf; }
 .c1 { --c: #a84300; }
 .c2 { --c: #00706b; }
-.c3 { --c: #6b21a8; }
+.c3 { --c: #5e52d9; }
 .c4 { --c: #9d174d; }
 .c5 { --c: #4b5563; }

@@ -246,18 +246,18 @@
     text-decoration: none;
   }
   .live {
-    background: #1a102e;
+    background: var(--night);
     color: #fff;
   }
   .live .quiet {
-    color: #c9bedd;
+    color: #c1bde8;
   }
   .live strong {
     font-size: 1.25rem;
   }
   .live .button {
-    background: #f472b6;
-    color: #1a102e;
+    background: var(--sun);
+    color: var(--night);
   }
   .more {
     flex-basis: 100%;

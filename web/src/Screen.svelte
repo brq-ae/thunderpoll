@@ -145,7 +145,7 @@
     overflow: hidden;
   }
   .dark {
-    background: #1a102e;
+    background: var(--night);
     color: #fff;
   }
   h1 {
@@ -191,7 +191,7 @@
   }
   .soft,
   .dark footer {
-    color: #c9bedd;
+    color: #c1bde8;
   }
   img {
     flex: none;
@@ -213,7 +213,7 @@
     font-size: 4rem;
   }
   .who {
-    color: #f472b6;
+    color: var(--sun);
   }
   .soon {
     margin-block-start: 1rem;
@@ -277,7 +277,7 @@
   }
   .count strong {
     display: block;
-    color: #d6247d;
+    color: var(--violet);
     font-size: 8rem;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
@@ -293,8 +293,8 @@
   button {
     min-height: 0;
     font-size: max(1rem, 12px);
-    background: #f1ecf7;
-    color: #1a102e;
+    background: #edecfb;
+    color: var(--night);
   }
   .exit {
     min-height: 24px;

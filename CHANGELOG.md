@@ -2,6 +2,11 @@
 
 Every release is listed here, newest first.
 
+## v0.11.0 "True Colours", 2026-12-21
+
+- The final logo: a lightning bolt and a speech-bubble P, in violet and yellow.
+- New colours from the logo, everywhere. Violet leads in light mode and yellow in dark mode, so both stay easy to read.
+
 ## v0.10.0 "In Their Words", 2026-12-21
 
 - Open text: people answer in their own words, up to 200 characters. Only you see the answers until you show them, and you can hide any of them.

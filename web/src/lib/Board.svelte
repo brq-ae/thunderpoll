@@ -43,8 +43,8 @@
   }
   .podium .first {
     font-size: 1.4em;
-    background: #f472b6;
-    color: #1a102e;
+    background: var(--sun);
+    color: var(--night);
   }
   @keyframes rise {
     from {

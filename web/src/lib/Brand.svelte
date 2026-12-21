@@ -4,13 +4,13 @@
   let { href }: { href?: string } = $props();
 </script>
 
-{#snippet name()}<img src={icon} alt="" width="32" height="32" />Thunderpoll{/snippet}
+<!-- The name is written as in the logo. -->
+{#snippet name()}<img src={icon} alt="" width="32" height="32" /><span class="word">thunderpoll</span>{/snippet}
 
-{#if href}<a {href}>{@render name()}</a>{:else}<span>{@render name()}</span>{/if}
+{#if href}<a class="brand" {href}>{@render name()}</a>{:else}<span class="brand">{@render name()}</span>{/if}
 
 <style>
-  a,
-  span {
+  .brand {
     display: inline-flex;
     align-items: center;
     gap: 0.625rem;
@@ -18,5 +18,10 @@
     color: var(--ink);
     font-weight: 700;
     text-decoration: none;
+  }
+  .word {
+    color: var(--link);
+    font-size: 1.125rem;
+    letter-spacing: -0.01em;
   }
 </style>

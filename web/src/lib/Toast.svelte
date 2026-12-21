@@ -29,13 +29,13 @@
     margin: 0 auto;
     padding: 0.625rem 1rem;
     border-radius: 1rem;
-    background: #1a102e;
+    background: var(--night);
     color: #fff;
-    box-shadow: 0 0 0 1px #4a3670, 0 8px 24px #0006;
+    box-shadow: 0 0 0 1px #3b377e, 0 8px 24px #0006;
   }
   button {
     pointer-events: auto;
-    background: #3b2763;
+    background: #2d2a68;
     color: #fff;
   }
 </style>

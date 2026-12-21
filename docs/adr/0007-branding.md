@@ -1,6 +1,6 @@
 # ADR-0007: Default look and branding
 
-- **Status:** accepted; credit placement amended by ADR-0009
+- **Status:** accepted; credit placement amended by ADR-0009; palette replaced by ADR-0021
 - **Date:** 2026-12-19
 - **Deciders:** project owner
 
