@@ -464,9 +464,11 @@ func TestOpenTextOverTheWeb(t *testing.T) {
 	one.read("GET", "/"+s.Code, "", "")
 	two.read("GET", "/"+s.Code, "", "")
 	do(fmt.Sprintf(`{"do":"start","poll":%d}`, text.ID))
+	seq := 0 // each answer newer than the last, even within one millisecond
 	send := func(b browser, words string) (int, string) {
 		t.Helper()
-		code, body, err := b.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"seq":%d,"text":%q}`, text.ID, time.Now().UnixMilli(), words))
+		seq++
+		code, body, err := b.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"seq":%d,"text":%q}`, text.ID, seq, words))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -501,7 +503,7 @@ func TestOpenTextOverTheWeb(t *testing.T) {
 	if !strings.Contains(page, "Phishing looks real") || strings.Contains(page, `"text":"this is stupid","n"`) {
 		t.Errorf("shown page = %s", page)
 	}
-	if code, body, _ := one.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"seq":%d,"text":"late"}`, text.ID, time.Now().UnixMilli())); code == 200 && strings.Contains(body, `"open":true`) {
+	if code, body, _ := one.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"seq":%d,"text":"late"}`, text.ID, seq+1)); code == 200 && strings.Contains(body, `"open":true`) {
 		t.Errorf("an answer was taken after showing: %s", body)
 	}
 	s = do(fmt.Sprintf(`{"do":"hideWord","poll":%d,"text":"This is STUPID","hidden":false}`, text.ID))
