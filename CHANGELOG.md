@@ -2,6 +2,14 @@
 
 Every release is listed here, newest first.
 
+## v0.8.0 "Open Floor", 2026-12-21
+
+- Audience questions: people send questions from their phones and like the ones they want answered most. You choose "Open to everyone" or "Approve first".
+- Questions with rude words always wait for approval, and you see why.
+- Put one question big on the screen, and take it off again.
+- A helper link: someone else can approve and hide questions from their own phone, without an account. Cancel it at any time; it stops when the event ends.
+- The results list the questions everyone saw, with their likes.
+
 ## v0.7.0 "Word Play", 2026-12-21
 
 - Scales: people choose a point from 1 to anywhere up to 10, with a label at each end. The results show the average and one column for each point.

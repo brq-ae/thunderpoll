@@ -239,6 +239,14 @@ func (e *Event) PhoneState(who string) string {
 			mine = `"me":` + string(b) + ","
 		}
 	}
+	if e.data.QA != store.QAClosed && len(e.liked[who]) > 0 {
+		ids := []int64{}
+		for id := range e.liked[who] {
+			ids = append(ids, id)
+		}
+		b, _ := json.Marshal(ids)
+		mine += `"liked":` + string(b) + ","
+	}
 	v := e.views[Phone]
 	return fmt.Sprintf(`{"v":%d,"now":%d,%s%s`, v.version, time.Now().UnixMilli(), mine, v.body[1:])
 }

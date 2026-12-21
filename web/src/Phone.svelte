@@ -6,6 +6,7 @@
   import { Clock, sync } from './lib/clock.svelte';
   import Credit from './lib/Credit.svelte';
   import { follow, pause, type State, type You } from './lib/live';
+  import AskPanel from './lib/AskPanel.svelte';
   import PlayerName from './lib/PlayerName.svelte';
   import Results from './lib/Results.svelte';
   import Columns from './lib/Columns.svelte';
@@ -24,6 +25,7 @@
   let lateFor = $state(0);
   let online = $state(true);
   let news = $state('');
+  let asking = $state(false); // the questions panel is open over a poll
 
   const poll = $derived(s.poll);
   const answer = $derived(sending && sending.poll === poll?.id ? sending : poll && saved.poll === poll.id ? saved : undefined);
@@ -124,7 +126,12 @@
 <main class="phone">
   {#if s.rehearsal}<p class="mark">{t('rehearsal')}</p>{/if}
   <p class="event" dir="auto">{s.title}</p>
-  {#if !poll}
+  {#if s.qa && poll && s.phase !== 'ended'}
+    <button class="toggle" aria-expanded={asking} onclick={() => (asking = !asking)}>{asking ? t('backToPoll') : `${t('audienceQuestions')} (${s.questions?.length ?? 0})`}</button>
+  {/if}
+  {#if asking && s.qa && poll}
+    <AskPanel {s} {code} />
+  {:else if !poll}
     <div class="centre">
       {#if s.phase === 'ended'}
         <h1>{t(s.rehearsal ? 'rehearsalOver' : 'eventOver')}</h1>
@@ -139,6 +146,7 @@
         {#if s.me}<PlayerName me={s.me} {code} {got} />{/if}
       {/if}
     </div>
+    {#if s.qa && s.phase !== 'ended'}<AskPanel {s} {code} />{/if}
   {:else if board}
     <h1 dir="auto">{poll.question || t(poll.kind === 'podium' ? 'podium' : 'leaderboard')}</h1>
     {#if s.me}<p class="score"><bdi>{s.me.name}</bdi>: <strong>{s.me.total}</strong>{#if s.me.place}{' · '}{t('place')}: <strong>{s.me.place}</strong>{/if}</p>{/if}
@@ -207,6 +215,10 @@
   .centre {
     margin-block: 30dvh 10dvh;
     text-align: center;
+  }
+  .toggle {
+    width: 100%;
+    margin-block-end: 1rem;
   }
   .time {
     display: grid;

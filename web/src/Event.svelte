@@ -8,6 +8,7 @@
   import EventResults from './lib/EventResults.svelte';
   import FixAnswer from './lib/FixAnswer.svelte';
   import WordReview from './lib/WordReview.svelte';
+  import QuestionsHost from './lib/QuestionsHost.svelte';
   import { follow, type State } from './lib/live';
   import Questions from './lib/Questions.svelte';
   import SaveStatus from './lib/SaveStatus.svelte';
@@ -221,6 +222,7 @@
       {/if}
 
       {#if s.poll?.kind === 'cloud'}<WordReview poll={s.poll.id} words={s.words ?? []} {act} />{/if}
+      <QuestionsHost {s} {act} {site} />
       {@render join()}
       {#if !s.rehearsal}
         <Questions {polls} {act} />

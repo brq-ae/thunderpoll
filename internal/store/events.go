@@ -94,6 +94,10 @@ type Event struct {
 	// Rehearses is the event this one is a throwaway copy of, or 0.
 	Rehearses int64
 	Polls     []Poll
+	// Audience questions:
+	QA       string
+	OnScreen int64
+	Helper   string
 }
 
 // Card is one line in a host's list of events.
@@ -318,7 +322,8 @@ func (s *Store) EndEvent(ctx context.Context, event int64, people int, scores ma
 		return err
 	}
 	defer tx.Rollback()
-	if err := one(tx.ExecContext(ctx, "UPDATE events SET state = 'ended', ended_at = ?, people = max(people, ?) WHERE id = ? AND state = 'live'", time.Now().Unix(), people, event)); err != nil {
+	// Questions close, and the helper link stops working.
+	if err := one(tx.ExecContext(ctx, "UPDATE events SET state = 'ended', ended_at = ?, people = max(people, ?), qa = 'closed', on_screen = 0, helper = '' WHERE id = ? AND state = 'live'", time.Now().Unix(), people, event)); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE polls SET phase = 'hidden' WHERE event_id = ? AND phase = 'open'", event); err != nil {
@@ -337,6 +342,16 @@ func (s *Store) EndEvent(ctx context.Context, event int64, people int, scores ma
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE votes SET participant = randomblob(16), seq = 0 WHERE poll_id IN (SELECT id FROM polls WHERE event_id = ?)", event); err != nil {
 		return err
+	}
+	// Questions keep their likes as a number, and nobody can be found from them.
+	for _, q := range []string{
+		"DELETE FROM questions WHERE event_id IN (SELECT id FROM events WHERE id = ? AND rehearses IS NOT NULL)",
+		"UPDATE questions SET participant = randomblob(16) WHERE event_id = ?",
+		"DELETE FROM likes WHERE question_id IN (SELECT id FROM questions WHERE event_id = ?)",
+	} {
+		if _, err := tx.ExecContext(ctx, q, event); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -426,7 +441,7 @@ func (s *Store) EventByCode(ctx context.Context, code string) (id int64, err err
 
 func (s *Store) LoadEvent(ctx context.Context, id int64) (Event, error) {
 	e := Event{ID: id}
-	err := s.db.QueryRowContext(ctx, "SELECT coalesce(owner, 0), title, lang, code, state, ended_at, current_poll, coalesce(rehearses, 0) FROM events WHERE id = ? AND deleted_at = 0", id).Scan(&e.Owner, &e.Title, &e.Lang, &e.Code, &e.State, &e.EndedAt, &e.Current, &e.Rehearses)
+	err := s.db.QueryRowContext(ctx, "SELECT coalesce(owner, 0), title, lang, code, state, ended_at, current_poll, coalesce(rehearses, 0), qa, on_screen, helper FROM events WHERE id = ? AND deleted_at = 0", id).Scan(&e.Owner, &e.Title, &e.Lang, &e.Code, &e.State, &e.EndedAt, &e.Current, &e.Rehearses, &e.QA, &e.OnScreen, &e.Helper)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	} else if err != nil {

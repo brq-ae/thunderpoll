@@ -1,7 +1,9 @@
 package server
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,6 +95,9 @@ type order struct {
 	Low, High string
 	// For a word cloud:
 	Hidden bool
+	// For audience questions:
+	Asked int64
+	Mode  string
 }
 
 // read decodes a request from the host's pages, or answers it with an error.
@@ -126,8 +131,6 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 		err = e.Reopen(ctx)
 	case "start":
 		err = e.Start(ctx, o.Poll)
-	case "show":
-		err = e.Show(ctx, o.Poll)
 	case "hide":
 		err = e.Hide(ctx, o.Poll)
 	case "undo":
@@ -143,6 +146,19 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 			return
 		}
 		err = e.Accept(ctx, o.Poll, text)
+	case "qa":
+		err = e.SetQA(ctx, o.Mode)
+	case "approve", "hideQuestion", "show", "unshow":
+		if o.Do == "show" && o.Asked == 0 {
+			err = e.Show(ctx, o.Poll)
+			break
+		}
+		action := map[string]string{"hideQuestion": "hide", "show": "show"}[o.Do]
+		err = e.Moderate(ctx, o.Asked, cmp.Or(action, o.Do), true)
+	case "helper":
+		err = e.SetHelper(ctx, rand.Text())
+	case "noHelper":
+		err = e.SetHelper(ctx, "")
 	case "hideWord":
 		err = e.HideWord(ctx, o.Poll, o.Text, o.Hidden)
 	case "cancel":

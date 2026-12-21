@@ -26,6 +26,7 @@ export type Line = { id?: number; name: string; score: number; place: number };
 export type Me = { name: string; rename?: boolean; more?: boolean; total: number; place?: number; points: number; right?: boolean };
 export type Given = { text: string; n: number };
 export type Word = { text: string; n: number; hidden?: boolean };
+export type Asked = { id: number; text: string; name?: string; likes: number; state?: 'waiting' | 'live' | 'hidden'; held?: boolean; suggested?: boolean };
 export type Phase = 'soon' | 'ended' | 'waiting' | 'reading' | 'open' | 'closing' | 'shown' | 'hidden';
 export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean; kind?: Kind; correct: number; seconds?: number; strict?: boolean; low?: string; high?: string };
 // Asks the server to do something to the event.
@@ -51,6 +52,11 @@ export type State = {
   top?: Line[];
   given?: Given[];
   words?: Word[];
+  qa?: 'open' | 'approve';
+  questions?: Asked[];
+  spotlight?: Asked;
+  helper?: string;
+  liked?: number[];
 };
 export type You = { poll: number; option: number; seq: number; text?: string };
 

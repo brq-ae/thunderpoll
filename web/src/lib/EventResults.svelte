@@ -3,7 +3,7 @@
   import { t } from '../i18n';
   import Board from './Board.svelte';
   import Cloud from './Cloud.svelte';
-  import type { Line, Option, Word } from './live';
+  import type { Asked, Line, Option, Word } from './live';
   import Results from './Results.svelte';
   import Columns from './Columns.svelte';
 
@@ -11,6 +11,7 @@
   let { id }: { id: number } = $props();
   let list = $state.raw<Result[]>();
   let winners = $state.raw<Line[]>();
+  let asked = $state.raw<Asked[]>();
   let failed = $state(false);
 
   async function load() {
@@ -18,7 +19,7 @@
     try {
       const res = await fetch(`/host/events/${id}/results`, { signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error();
-      ({ questions: list, winners } = await res.json());
+      ({ questions: list, winners, asked } = await res.json());
     } catch {
       failed = true;
     }
@@ -50,6 +51,14 @@
   {:else}
     <p>{t('noResults')}</p>
   {/each}
+  {#if asked?.length}
+    <section aria-labelledby="asked">
+      <h2 id="asked">{t('audienceQuestions')}</h2>
+      <ol class="asked">
+        {#each asked as q (q.id)}<li><span dir="auto">{q.text}</span> <span class="quiet">· <bdi>{q.name || t('anonymous')}</bdi> · ▲ {q.likes}</span></li>{/each}
+      </ol>
+    </section>
+  {/if}
 {/if}
 
 <style>
@@ -64,6 +73,13 @@
   h2,
   p {
     margin: 0;
+  }
+  .asked {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding-inline-start: 1.25rem;
+    overflow-wrap: anywhere;
   }
   h2 {
     font-size: 1.125rem;

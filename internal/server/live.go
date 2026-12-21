@@ -222,3 +222,99 @@ func fail(w http.ResponseWriter, err error) {
 		http.Error(w, "something went wrong", http.StatusInternalServerError)
 	}
 }
+
+// ask takes a question from the audience.
+func (a *app) ask(w http.ResponseWriter, r *http.Request, e *live.Event, who []byte) {
+	var in struct{ Text, Name string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
+		refuse(w, http.StatusBadRequest, "noConnection")
+		return
+	}
+	text, ok := words(in.Text, 160)
+	name := ""
+	if ok && strings.TrimSpace(in.Name) != "" {
+		name, ok = words(in.Name, 30)
+	}
+	if !ok {
+		refuse(w, http.StatusBadRequest, "badQuestion")
+		return
+	}
+	waiting, err := e.Ask(r.Context(), who, text, name)
+	switch {
+	case errors.Is(err, live.ErrTooMany):
+		refuse(w, http.StatusTooManyRequests, "tooManyQuestions")
+	case errors.Is(err, live.ErrNotNow):
+		refuse(w, http.StatusConflict, "questionsClosed")
+	case err != nil:
+		fail(w, err)
+	default:
+		reply(w, fmt.Sprintf(`{"waiting":%t}`, waiting))
+	}
+}
+
+// like adds or takes back a like of a question.
+func (a *app) like(w http.ResponseWriter, r *http.Request, e *live.Event, who []byte) {
+	var in struct {
+		Question int64
+		Like     bool
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
+		http.Error(w, "unreadable", http.StatusBadRequest)
+		return
+	}
+	if err := e.Like(r.Context(), who, in.Question, in.Like); err != nil {
+		fail(w, err)
+		return
+	}
+	b, _ := json.Marshal(e.Liked(string(who)))
+	reply(w, fmt.Sprintf(`{"liked":%s}`, b))
+}
+
+// helper wraps what the helper link may reach. A cancelled link looks like no
+// link at all.
+func (a *app) helper(next func(http.ResponseWriter, *http.Request, *live.Event)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := r.PathValue("token")
+		id, err := a.st.EventByHelper(r.Context(), token)
+		var e *live.Event
+		if err == nil {
+			e, err = a.live.Get(r.Context(), id)
+		}
+		if err == nil && !e.Helps(token) {
+			err = store.ErrNotFound
+		}
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next(w, r, e)
+	}
+}
+
+func (a *app) helperPage(w http.ResponseWriter, r *http.Request) {
+	a.helper(func(w http.ResponseWriter, r *http.Request, e *live.Event) {
+		a.serve(w, r, http.StatusOK, "helper", e.Lang(), "", fmt.Sprintf(`{"token":%s,"state":%s}`, quoted(r.PathValue("token")), e.State(live.Helper)))
+	})(w, r)
+}
+
+func (a *app) helperLive(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	a.stream(w, r, e, live.Helper, nil)
+}
+
+func (a *app) helperState(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	reply(w, `{"state":`+e.State(live.Helper)+`}`)
+}
+
+// helperAct approves, hides and suggests questions. Nothing else.
+func (a *app) helperAct(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	o, ok := read(w, r)
+	if !ok {
+		return
+	}
+	if err := e.Moderate(r.Context(), o.Asked, o.Do, false); err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, `{"state":`+e.State(live.Helper)+`}`)
+}

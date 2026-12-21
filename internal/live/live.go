@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,6 +24,7 @@ const (
 	Phone Role = iota
 	Screen
 	Host
+	Helper // approves and hides questions, with a link instead of an account
 	roles
 )
 
@@ -61,6 +63,9 @@ func (m *Manager) Get(ctx context.Context, id int64) (*Event, error) {
 	}
 	e := &Event{id: data.ID, code: data.Code, st: m.st, grace: m.Grace, reading: m.Reading, data: data, subs: map[*Sub]struct{}{}, streams: map[string]int{}, seen: map[string]time.Time{}}
 	if err := e.loadPlayers(ctx); err != nil {
+		return nil, err
+	}
+	if err := e.loadQuestions(ctx); err != nil {
 		return nil, err
 	}
 	if err := e.publish(ctx); err != nil {
@@ -248,6 +253,9 @@ type Event struct {
 	ranking []*player          // everyone with points, best first
 	stale   bool               // the scores must be worked out again
 	turn    int                // grows when phones must look at themselves again
+
+	questions []store.Question
+	liked     map[string]map[int64]bool // who liked which question
 }
 
 type option struct {
@@ -307,7 +315,12 @@ type State struct {
 	Rehearsal bool   `json:"rehearsal,omitempty"`
 	Board     []line `json:"board,omitempty"`
 	Words     []word `json:"words,omitempty"` // a word cloud, once it is shown
-	Turn      int    `json:"turn,omitempty"`
+	// Questions from the audience, while they are open:
+	QA        string     `json:"qa,omitempty"`
+	Questions []question `json:"questions,omitempty"`
+	Spotlight *question  `json:"spotlight,omitempty"` // only the screen and the host
+	HelperOn  string     `json:"helper,omitempty"`    // only the host: the helper link
+	Turn      int        `json:"turn,omitempty"`
 	// Only for the host:
 	Stage     string        `json:"stage,omitempty"` // draft, live, ended
 	Lang      string        `json:"lang,omitempty"`
@@ -457,10 +470,16 @@ func (e *Event) publish(ctx context.Context) error {
 			phone.Results = results
 		}
 	}
+	var all State // every question, for the host and the helper
+	e.questionViews(&phone, &all)
 	people := e.people()
 	screen := phone
+	screen.Questions = nil // the room sees only the one the host puts up
+	screen.Spotlight = e.spotlight()
 	screen.Answered, screen.People, screen.Code = &answered, &people, e.code
 	host := screen
+	host.Questions = all.Questions
+	host.HelperOn = e.data.Helper
 	host.Stage, host.Lang, host.EndedAt = e.data.State, e.data.Lang, e.data.EndedAt
 	host.Rehearses = e.data.Rehearses
 	host.Given = given
@@ -487,7 +506,11 @@ func (e *Event) publish(ctx context.Context) error {
 		l.Low, l.High = p.Low, p.High
 		host.Polls = append(host.Polls, l)
 	}
-	for role, st := range [roles]State{Phone: phone, Screen: screen, Host: host} {
+	helper := State{Title: e.data.Title, Phase: phone.Phase, QA: all.QA, Questions: all.Questions, Rehearsal: phone.Rehearsal}
+	if e.data.State != store.Live {
+		helper.Phase = "ended"
+	}
+	for role, st := range [roles]State{Phone: phone, Screen: screen, Host: host, Helper: helper} {
 		b, err := json.Marshal(st)
 		if err != nil {
 			return err
@@ -807,6 +830,9 @@ func (e *Event) change(ctx context.Context, edit func() error) error {
 		return err
 	}
 	e.data, e.stale = data, true
+	if err := e.loadQuestions(ctx); err != nil {
+		return err
+	}
 	return e.publish(ctx)
 }
 
@@ -874,8 +900,9 @@ type Result struct {
 }
 
 type Summary struct {
-	Questions []Result `json:"questions"`
-	Winners   []line   `json:"winners,omitempty"`
+	Questions []Result   `json:"questions"`
+	Winners   []line     `json:"winners,omitempty"`
+	Asked     []question `json:"asked,omitempty"` // by the audience, as everyone saw them
 }
 
 // Results lists every question that was asked and is no longer open, and who
@@ -884,6 +911,16 @@ func (e *Event) Results(ctx context.Context) (Summary, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := Summary{Questions: []Result{}, Winners: e.top(10, false)}
+	asked, err := e.st.Questions(ctx, e.id)
+	if err != nil {
+		return out, err
+	}
+	for _, q := range asked {
+		if q.State == store.Shown {
+			out.Asked = append(out.Asked, question{ID: q.ID, Text: q.Text, Name: q.Name, Likes: q.Likes})
+		}
+	}
+	slices.SortStableFunc(out.Asked, func(a, b question) int { return b.Likes - a.Likes })
 	for _, p := range e.data.Polls {
 		if p.Board() || p.Phase != store.PhaseShown && p.Phase != store.PhaseHidden {
 			continue

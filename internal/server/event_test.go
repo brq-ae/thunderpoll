@@ -451,3 +451,72 @@ func TestScaleAndWordCloudOverTheWeb(t *testing.T) {
 		t.Errorf("the phone page shows a hidden word, or lost its own: %s", page)
 	}
 }
+
+func TestAudienceQuestionsOverTheWeb(t *testing.T) {
+	srv, _ := running(t)
+	_, do := signIn(t, srv.URL)
+	s := do(`{"do":"open"}`)
+	phone := newBrowser(srv.URL)
+	phone.read("GET", "/"+s.Code, "", "")
+	post := func(b browser, path, body string) (int, string) {
+		t.Helper()
+		code, out, err := b.read("POST", path, "application/json", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code, out
+	}
+	if code, body := post(phone, "/p/"+s.Code+"/ask", `{"text":"Closed?"}`); code != 409 || body != "questionsClosed" {
+		t.Errorf("asking while closed = %d %s", code, body)
+	}
+	do(`{"do":"qa","mode":"approve"}`)
+	if code, body := post(phone, "/p/"+s.Code+"/ask", `{"text":"  When is   the break? ","name":"Sara"}`); code != 200 || body != `{"waiting":true}` {
+		t.Errorf("ask = %d %s", code, body)
+	}
+	for _, bad := range []string{`{"text":""}`, `{"text":"` + strings.Repeat("a", 161) + `"}`, `{"text":"ok","name":"` + strings.Repeat("a", 31) + `"}`} {
+		if code, body := post(phone, "/p/"+s.Code+"/ask", bad); code != 400 || body != "badQuestion" {
+			t.Errorf("%s = %d %s", bad, code, body)
+		}
+	}
+	s = do(`{"do":"helper"}`)
+	if len(s.Questions) != 1 || s.Questions[0].Text != "When is the break?" || s.HelperOn == "" {
+		t.Fatalf("host sees %+v", s)
+	}
+	asked, link := s.Questions[0].ID, s.HelperOn
+
+	helper := newBrowser(srv.URL)
+	if code, page, _ := helper.read("GET", "/help/"+link, "", ""); code != 200 || !strings.Contains(page, "When is the break?") {
+		t.Errorf("helper page = %d %s", code, page)
+	}
+	if code, _ := post(helper, "/h/"+link+"/do", fmt.Sprintf(`{"do":"show","asked":%d}`, asked)); code != 409 {
+		t.Errorf("the helper put a question on screen: %d", code)
+	}
+	if code, body := post(helper, "/h/"+link+"/do", fmt.Sprintf(`{"do":"approve","asked":%d}`, asked)); code != 200 || !strings.Contains(body, `"state":"live"`) {
+		t.Errorf("approve = %d %s", code, body)
+	}
+	if code, _ := post(helper, "/h/"+link+"/do", `{"do":"end"}`); code != 409 {
+		t.Errorf("the helper did something else: %d", code)
+	}
+	if code, body := post(phone, "/p/"+s.Code+"/like", fmt.Sprintf(`{"question":%d,"like":true}`, asked)); code != 200 || body != fmt.Sprintf(`{"liked":[%d]}`, asked) {
+		t.Errorf("like = %d %s", code, body)
+	}
+	// Likes reach everyone with the next grouped update.
+	page := ""
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && !strings.Contains(page, `"likes":1`); time.Sleep(50 * time.Millisecond) {
+		_, page, _ = phone.read("GET", "/"+s.Code, "", "")
+	}
+	if !strings.Contains(page, fmt.Sprintf(`"liked":[%d]`, asked)) || !strings.Contains(page, `"likes":1`) {
+		t.Errorf("phone page = %s", page)
+	}
+	s = do(fmt.Sprintf(`{"do":"show","asked":%d}`, asked))
+	if s.Spotlight == nil || s.Spotlight.ID != asked {
+		t.Errorf("spotlight = %+v", s.Spotlight)
+	}
+	do(`{"do":"noHelper"}`)
+	if code, _, _ := helper.read("GET", "/h/"+link+"/state", "", ""); code != 404 {
+		t.Errorf("a cancelled helper link = %d", code)
+	}
+	if code, _ := post(helper, "/h/"+link+"/do", fmt.Sprintf(`{"do":"hide","asked":%d}`, asked)); code != 404 {
+		t.Errorf("a cancelled helper acted: %d", code)
+	}
+}

@@ -205,6 +205,7 @@ func (s *Store) Forget(ctx context.Context, unlink, erase time.Time) error {
 		// 8 bytes instead of 16 marks the ones that were done already.
 		{"UPDATE players SET participant = randomblob(8) WHERE length(participant) = 16 AND event_id IN " + ended, unlink},
 		{"DELETE FROM players WHERE event_id IN " + ended, erase},
+		{"UPDATE questions SET name = '' WHERE name <> '' AND event_id IN " + ended, erase},
 		// Word cloud words are results, and stay with the others.
 		{"UPDATE votes SET text = '' WHERE text <> '' AND poll_id IN (SELECT id FROM polls WHERE kind = 'typed' AND event_id IN " + ended + ")", erase},
 	} {

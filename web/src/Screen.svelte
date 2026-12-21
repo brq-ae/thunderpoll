@@ -61,10 +61,12 @@
 <svelte:window onresize={fit} />
 <svelte:document onfullscreenchange={() => (full = !!document.fullscreenElement)} />
 
-<main class={{ dark: !s.poll || s.poll.kind === 'podium' }}>
+<main class={{ dark: !s.poll || s.poll.kind === 'podium' || !!s.spotlight }}>
   {#if s.rehearsal}<p class="mark">{t('rehearsal')}</p>{/if}
   {#if s.phase === 'ended'}
     <div class="over"><h1>{t('thanks')}</h1></div>
+  {:else if s.spotlight}
+    <div class="over spot"><p class="who"><bdi>{s.spotlight.name || t('anonymous')}</bdi> · ▲ {s.spotlight.likes}</p><h1 dir="auto">{s.spotlight.text}</h1></div>
   {:else if !s.poll}
     <div class="join">
       <div>
@@ -201,6 +203,12 @@
     justify-content: space-between;
     gap: 2rem;
     color: var(--dim);
+  }
+  .spot h1 {
+    font-size: 4rem;
+  }
+  .who {
+    color: #f472b6;
   }
   .soon {
     margin-block-start: 1rem;
