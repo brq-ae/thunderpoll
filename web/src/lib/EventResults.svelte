@@ -3,6 +3,7 @@
   import { t } from '../i18n';
   import Board from './Board.svelte';
   import Cloud from './Cloud.svelte';
+  import Answers from './Answers.svelte';
   import type { Asked, Line, Option, Word } from './live';
   import Results from './Results.svelte';
   import Columns from './Columns.svelte';
@@ -45,7 +46,7 @@
       <p class="quiet">{t('answered')}: {r.total}{#if (r.kind === 'quiz' || r.kind === 'typed') && !r.cancelled}{' · '}{t('gotRight')}: {r.right ?? 0}{/if}</p>
       {#if r.cancelled}<p>{t('notCounted')}</p>{/if}
       {#if r.accepted}<p>{t('theAnswer')}: <strong>{#each r.accepted as a, j}{j ? ' · ' : ''}<bdi>{a}</bdi>{/each}</strong></p>{/if}
-      {#if r.words?.length}<Cloud words={r.words} />{/if}
+      {#if r.words?.length && r.kind === 'text'}<Answers words={r.words} />{:else if r.words?.length}<Cloud words={r.words.slice(0, 60)} />{/if}
       {#if r.options && r.results && r.kind === 'scale'}<Columns options={r.options} results={r.results} low={r.low} high={r.high} />
       {:else if r.options && r.results}<Results options={r.options} results={r.results} correct={r.correct} />{/if}
     </section>

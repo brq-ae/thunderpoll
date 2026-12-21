@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"thunderpoll/internal/store"
 )
@@ -493,7 +494,7 @@ func (e *Event) publish(ctx context.Context) error {
 			phone.Board = e.top(5, false)
 		case p.Kind == store.KindPodium:
 			phone.Board = e.top(3, false)
-		case p.Kind == store.KindCloud:
+		case p.Kind == store.KindCloud || p.Kind == store.KindText:
 			if review, err = e.words(ctx, p, true); err != nil {
 				return err
 			}
@@ -501,6 +502,7 @@ func (e *Event) publish(ctx context.Context) error {
 				if phone.Words, err = e.words(ctx, p, false); err != nil {
 					return err
 				}
+				phone.Words = most(phone.Words)
 			}
 		case p.Phase == store.PhaseShown || p.Live && p.Phase == store.PhaseOpen && answered >= minimumLive:
 			phone.Results = results
@@ -722,9 +724,17 @@ func (s *Sub) Close() {
 	}
 }
 
+// ErrTooLong refuses an answer longer than its question takes: a few
+// sentences for open text, a few words for anything else.
+var ErrTooLong = errors.New("that answer is too long")
+
 func (e *Event) Vote(ctx context.Context, v store.Vote) (store.Saved, error) {
 	v.Event = e.id
 	e.mu.Lock()
+	if p := e.find(v.Poll); p != nil && p.Kind != store.KindText && utf8.RuneCountInString(v.Text) > 60 {
+		e.mu.Unlock()
+		return store.Saved{}, ErrTooLong
+	}
 	if p := e.find(v.Poll); p != nil && p.Quiz() {
 		took, ok := e.inTime(p, string(v.Who))
 		if !ok {
@@ -967,7 +977,7 @@ func (e *Event) Results(ctx context.Context) (Summary, error) {
 			return out, err
 		}
 		r := Result{Question: p.Question, Cancelled: p.Cancelled, Low: p.Low, High: p.High}
-		if p.Kind == store.KindCloud {
+		if p.Kind == store.KindCloud || p.Kind == store.KindText {
 			if r.Words, err = e.words(ctx, &p, false); err != nil {
 				return out, err
 			}

@@ -93,7 +93,7 @@ type order struct {
 	// For a scale:
 	Points    int
 	Low, High string
-	// For a word cloud:
+	// For a word cloud or open text:
 	Hidden bool
 	// For audience questions:
 	Asked int64
@@ -213,7 +213,7 @@ func (o order) poll() (store.Poll, bool) {
 	case "", store.KindChoice:
 		p.Live = o.Live
 	case store.KindQuiz, store.KindTyped:
-	case store.KindBoard, store.KindPodium, store.KindCloud:
+	case store.KindBoard, store.KindPodium, store.KindCloud, store.KindText:
 		o.Options = nil
 	case store.KindScale:
 		p.Live = o.Live

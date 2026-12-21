@@ -71,3 +71,43 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     expect(problems).toEqual([]);
   });
 }
+
+test('another device takes over from a failed laptop', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const problems: string[] = [];
+  const watch = (p: Page) => p.on('pageerror', (e) => problems.push(e.message));
+  const laptop = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await signIn(laptop.request);
+  const { id } = await (await laptop.request.post('/host/events', { data: { do: 'sample' } })).json();
+  const before = await laptop.newPage();
+  watch(before);
+  await before.goto(`/host/events/${id}`);
+  await press(before, 'Open the event');
+  // A press during the update that follows opening can land on the old button.
+  const start = (page: Page) => expect(async () => {
+    await page.getByRole('button', { name: /^Start:/ }).click({ timeout: 500 });
+    await expect(page.getByRole('button', { name: 'Show results', exact: true })).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await start(before);
+  const code: string = (await (await laptop.request.get(`/host/events/${id}/state`)).json()).state.code;
+  const phone = await (await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true })).newPage();
+  watch(phone);
+  await phone.goto(`/${code}`);
+  await phone.locator('.option').first().click();
+  await expect(phone.getByText('✓ Saved. You can change it.')).toBeVisible();
+  await laptop.close(); // the laptop dies mid-question
+
+  // A phone or tablet signs in on its own and carries on.
+  const tablet = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await signIn(tablet.request);
+  const after = await tablet.newPage();
+  watch(after);
+  await after.goto(`/host/events/${id}`);
+  await expect(after.getByText('Answered: 1')).toBeVisible();
+  await press(after, 'Show results');
+  await expect(phone.locator('.bar, [role=img], .results').first()).toBeVisible();
+  await start(after);
+  await expect(phone.locator('.option').first()).toBeVisible();
+  await healthy(after, 'en-running-takeover');
+  expect(problems).toEqual([]);
+});

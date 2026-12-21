@@ -10,6 +10,7 @@
     ['abcd', 'quickABCD'],
     ['scale', 'quickScale'],
     ['cloud', 'quickCloud'],
+    ['text', 'quickText'],
   ] as const;
 
   async function ask(kind: string) {

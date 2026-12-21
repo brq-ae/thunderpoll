@@ -15,6 +15,7 @@ const (
 	KindPodium = "podium" // the first three
 	KindScale  = "scale"  // the options are its points, 1 to n
 	KindCloud  = "cloud"  // a word or two from each person, shown as a cloud
+	KindText   = "text"   // a few sentences from each person, shown when the host decides
 )
 
 // MaxPoints is the longest scale.
@@ -109,7 +110,8 @@ type Given struct {
 	N    int    `json:"n"`
 }
 
-// Unmatched also lists the words of a word cloud, which match nothing.
+// Unmatched also lists the words of a word cloud and open text answers, which
+// match nothing.
 func (s *Store) Unmatched(ctx context.Context, poll int64) ([]Given, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT text, count(*) AS n FROM votes WHERE poll_id = ? AND option_id IS NULL AND text <> '' GROUP BY text ORDER BY n DESC, text", poll)
 	if err != nil {
@@ -206,7 +208,8 @@ func (s *Store) Forget(ctx context.Context, unlink, erase time.Time) error {
 		{"UPDATE players SET participant = randomblob(8) WHERE length(participant) = 16 AND event_id IN " + ended, unlink},
 		{"DELETE FROM players WHERE event_id IN " + ended, erase},
 		{"UPDATE questions SET name = '' WHERE name <> '' AND event_id IN " + ended, erase},
-		// Word cloud words are results, and stay with the others.
+		// Word cloud words and open text answers are results, and stay with the
+		// others. People were told so before writing them.
 		{"UPDATE votes SET text = '' WHERE text <> '' AND poll_id IN (SELECT id FROM polls WHERE kind = 'typed' AND event_id IN " + ended + ")", erase},
 	} {
 		if _, err := s.db.ExecContext(ctx, c.sql, c.at.Unix()); err != nil {

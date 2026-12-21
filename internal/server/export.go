@@ -41,6 +41,7 @@ func (a *app) download(w http.ResponseWriter, r *http.Request, e *live.Event) {
 	kinds := map[string][2]string{
 		"": {"Poll", "استطلاع"}, "quiz": {"Quiz", "مسابقة"}, "typed": {"Typed quiz", "مسابقة كتابية"},
 		"scale": {"Scale", "مقياس"}, "cloud": {"Word cloud", "سحابة كلمات"},
+		"text": {"Open text", "إجابات مكتوبة"},
 	}
 	for _, q := range sum.Questions {
 		kind := say(kinds[q.Kind][0], kinds[q.Kind][1])

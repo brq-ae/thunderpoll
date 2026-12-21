@@ -452,6 +452,71 @@ func TestScaleAndWordCloudOverTheWeb(t *testing.T) {
 	}
 }
 
+func TestOpenTextOverTheWeb(t *testing.T) {
+	srv, _ := running(t)
+	_, do := signIn(t, srv.URL)
+	s := do(`{"do":"add","kind":"text","question":"What did you learn?","options":["a"]}`)
+	text := s.Polls[len(s.Polls)-1]
+	if !text.Complete || len(text.Options) != 0 || text.Kind != "text" {
+		t.Fatalf("open text = %+v", text)
+	}
+	one, two := newBrowser(srv.URL), newBrowser(srv.URL)
+	one.read("GET", "/"+s.Code, "", "")
+	two.read("GET", "/"+s.Code, "", "")
+	do(fmt.Sprintf(`{"do":"start","poll":%d}`, text.ID))
+	send := func(b browser, words string) (int, string) {
+		t.Helper()
+		code, body, err := b.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"seq":%d,"text":%q}`, text.ID, time.Now().UnixMilli(), words))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code, body
+	}
+	if code, _ := send(one, strings.Repeat("a", 201)); code != 400 {
+		t.Errorf("201 letters = %d", code)
+	}
+	long := strings.Repeat("ب", 200)
+	if code, body := send(one, long); code != 200 || !strings.Contains(body, long) {
+		t.Errorf("200 letters = %d %s", code, body)
+	}
+	if code, body := send(one, "  Phishing   looks real "); code != 200 || !strings.Contains(body, `"text":"Phishing looks real"`) {
+		t.Errorf("answer = %d %s", code, body)
+	}
+	send(two, "this is stupid")
+	var host []string
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && len(s.Words) < 2; time.Sleep(50 * time.Millisecond) {
+		s = do(`{"do":"helper"}`)
+	}
+	for _, w := range s.Words {
+		host = append(host, fmt.Sprintf("%s/%t/%t", w.Text, w.Hidden, w.Held))
+	}
+	if strings.Join(host, " ") != "Phishing looks real/false/false this is stupid/true/true" {
+		t.Errorf("host sees %v", host)
+	}
+	if _, page, _ := two.read("GET", "/"+s.Code, "", ""); strings.Contains(page, "Phishing") {
+		t.Errorf("an answer reached another phone before it was shown: %s", page)
+	}
+	do(fmt.Sprintf(`{"do":"show","poll":%d}`, text.ID))
+	_, page, _ := two.read("GET", "/"+s.Code, "", "")
+	if !strings.Contains(page, "Phishing looks real") || strings.Contains(page, `"text":"this is stupid","n"`) {
+		t.Errorf("shown page = %s", page)
+	}
+	if code, body, _ := one.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"seq":%d,"text":"late"}`, text.ID, time.Now().UnixMilli())); code == 200 && strings.Contains(body, `"open":true`) {
+		t.Errorf("an answer was taken after showing: %s", body)
+	}
+	s = do(fmt.Sprintf(`{"do":"hideWord","poll":%d,"text":"This is STUPID","hidden":false}`, text.ID))
+	if len(s.Words) != 2 || s.Words[1].Hidden || !s.Words[1].Held {
+		t.Errorf("showing a held answer: %+v", s.Words)
+	}
+	s = do(fmt.Sprintf(`{"do":"hideWord","poll":%d,"text":"Phishing looks real","hidden":true}`, text.ID))
+	if !s.Words[0].Hidden || s.Words[1].Hidden {
+		t.Errorf("hiding an answer: %+v", s.Words)
+	}
+	if _, page, _ = two.read("GET", "/"+s.Code, "", ""); strings.Contains(page, "Phishing") || !strings.Contains(page, "this is stupid") {
+		t.Errorf("after the host's choices the phone shows %s", page)
+	}
+}
+
 func TestAudienceQuestionsOverTheWeb(t *testing.T) {
 	srv, _ := running(t)
 	_, do := signIn(t, srv.URL)

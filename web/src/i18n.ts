@@ -309,6 +309,17 @@ const en = {
   showWord: 'Show again',
   hiddenWord: 'hidden',
   namesGo: 'Names are deleted 30 days after the event.',
+  addText: 'Add open text',
+  openText: 'Open text',
+  textHelp: 'Each person writes a few sentences, up to 200 characters. Only you see them until you show them. Answers with rude words stay hidden unless you show them.',
+  textOnPhone: 'Write your answer on your phone',
+  showAnswers: 'Show the answers',
+  checkAnswers: 'Answers so far. Only you see this list, and hidden answers never reach the screen.',
+  noAnswersYet: 'No answers yet.',
+  heldAnswer: 'hidden by the word filter',
+  quickText: 'Open text',
+  textPrivate: 'Shown without your name if the host chooses',
+  noAnswersShown: 'No answers to show.',
 };
 
 export type Text = keyof typeof en;
@@ -626,6 +637,17 @@ const ar: Record<Text, string> = {
   showWord: 'إظهار مجددًا',
   hiddenWord: 'مخفية',
   namesGo: 'تُحذف الأسماء بعد 30 يومًا من الفعالية.',
+  addText: 'إضافة سؤال بإجابة مكتوبة',
+  openText: 'إجابة مكتوبة',
+  textHelp: 'يكتب كل شخص بضع جمل، حتى 200 حرف. لا يراها أحد غيرك حتى تعرضها. الإجابات التي فيها كلمات مسيئة تبقى مخفية إلا إذا أظهرتها.',
+  textOnPhone: 'اكتب إجابتك على هاتفك',
+  showAnswers: 'عرض الإجابات',
+  checkAnswers: 'الإجابات حتى الآن. لا يرى هذه القائمة غيرك، والإجابات المخفية لا تظهر على الشاشة أبدًا.',
+  noAnswersYet: 'لا توجد إجابات بعد.',
+  heldAnswer: 'أخفاها فلتر الكلمات',
+  quickText: 'إجابة مكتوبة',
+  textPrivate: 'تُعرض دون اسمك إذا اختار المقدم ذلك',
+  noAnswersShown: 'لا توجد إجابات لعرضها.',
 };
 
 // The server already chose the language and wrote it on the page.

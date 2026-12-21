@@ -93,8 +93,8 @@ func (s *Store) saveGroup(jobs []voteJob) ([]Saved, error) {
 	// or words if the question asks for them. Sending the same answer again
 	// does not cost any time.
 	put, err := tx.PrepareContext(ctx, `INSERT INTO votes (poll_id, participant, option_id, seq, text, took)
-		SELECT p.id, ?1, o.id, ?2, iif(p.kind IN ('typed', 'cloud'), ?6, ''), ?7 FROM polls p LEFT JOIN options o ON o.poll_id = p.id AND o.id = ?4 AND p.kind NOT IN ('typed', 'cloud')
-		WHERE p.id = ?3 AND p.event_id = ?5 AND p.phase = 'open' AND (o.id IS NOT NULL OR p.kind IN ('typed', 'cloud') AND ?6 <> '')
+		SELECT p.id, ?1, o.id, ?2, iif(p.kind IN ('typed', 'cloud', 'text'), ?6, ''), ?7 FROM polls p LEFT JOIN options o ON o.poll_id = p.id AND o.id = ?4 AND p.kind NOT IN ('typed', 'cloud', 'text')
+		WHERE p.id = ?3 AND p.event_id = ?5 AND p.phase = 'open' AND (o.id IS NOT NULL OR p.kind IN ('typed', 'cloud', 'text') AND ?6 <> '' AND length(?6) <= iif(p.kind = 'text', 200, 60))
 		ON CONFLICT DO UPDATE SET option_id = excluded.option_id, seq = excluded.seq, text = excluded.text,
 			took = iif(votes.option_id IS excluded.option_id AND votes.text = excluded.text, votes.took, excluded.took)
 		WHERE excluded.seq > votes.seq`)

@@ -13,6 +13,7 @@ const (
 	QuickABCD  = "abcd"
 	QuickScale = "scale"
 	QuickCloud = "cloud"
+	QuickText  = "text"
 )
 
 var quickWords = map[string]map[string][]string{
@@ -42,6 +43,8 @@ func (e *Event) Quick(ctx context.Context, kind string) error {
 		}
 	case QuickCloud:
 		p.Kind = store.KindCloud
+	case QuickText:
+		p.Kind = store.KindText
 	default:
 		return ErrNotNow
 	}

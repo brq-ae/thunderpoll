@@ -2,22 +2,22 @@
   import { t } from '../i18n';
   import type { Act, Word } from './live';
 
-  let { poll, words, act }: { poll: number; words: Word[]; act: Act } = $props();
+  let { poll, words, act, text = false }: { poll: number; words: Word[]; act: Act; text?: boolean } = $props();
 </script>
 
 <section class="review" aria-labelledby="review">
-  <h2 id="review">{t('checkWords')}</h2>
+  <h2 id="review">{t(text ? 'checkAnswers' : 'checkWords')}</h2>
   {#if words.length}
     <ul>
       {#each words as w (w.text)}
         <li class={{ gone: w.hidden }}>
-          <span><bdi>{w.text}</bdi> · {w.n}{w.hidden ? ` · ${t('hiddenWord')}` : ''}</span>
+          <span><bdi>{w.text}</bdi> · {w.n}{w.hidden ? ` · ${t(w.held ? 'heldAnswer' : 'hiddenWord')}` : ''}</span>
           <button onclick={() => act({ do: 'hideWord', poll, text: w.text, hidden: !w.hidden })} aria-label="{t(w.hidden ? 'showWord' : 'hideWord')}: {w.text}">{t(w.hidden ? 'showWord' : 'hideWord')}</button>
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="quiet">{t('noWordsYet')}</p>
+    <p class="quiet">{t(text ? 'noAnswersYet' : 'noWordsYet')}</p>
   {/if}
 </section>
 

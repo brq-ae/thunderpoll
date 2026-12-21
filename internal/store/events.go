@@ -72,7 +72,7 @@ func (p Poll) Complete() bool {
 	switch {
 	case p.Board():
 		return true
-	case p.Kind == KindCloud:
+	case p.Kind == KindCloud || p.Kind == KindText:
 		return p.Question != ""
 	case p.Kind == KindTyped:
 		return p.Question != "" && len(p.Options) > 0

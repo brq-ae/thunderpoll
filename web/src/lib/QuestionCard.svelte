@@ -25,7 +25,7 @@
   let points = $state(5);
   let low = $state('');
   let high = $state('');
-  const own = $derived(p.kind === 'scale' || p.kind === 'cloud'); // no answers to write
+  const own = $derived(p.kind === 'scale' || p.kind === 'cloud' || p.kind === 'text'); // no answers to write
   const board = $derived(p.kind === 'board' || p.kind === 'podium');
   const name = $derived(p.question || t(p.kind === 'podium' ? 'podium' : p.kind === 'board' ? 'leaderboard' : 'noQuestion'));
   let was = false;
@@ -87,6 +87,8 @@
         <input id="q{p.id}high" bind:value={high} oninput={typed} maxlength="40" dir="auto" />
       {:else if p.kind === 'cloud'}
         <p class="quiet">{t('cloudHelp')}</p>
+      {:else if p.kind === 'text'}
+        <p class="quiet">{t('textHelp')}</p>
       {/if}
       {#each own ? [] : options as _, i}
         <label for="q{p.id}o{i}">{t(p.kind === 'typed' ? 'acceptedAnswer' : 'answer')} {i + 1}{i > (p.kind === 'typed' ? 0 : 1) ? ` (${t('optional')})` : ''}</label>
@@ -95,7 +97,7 @@
           <label class="check"><input type="radio" name="right{p.id}" value={i} bind:group={correct} onchange={typed} /> {t('thisIsRight')}</label>
         {/if}
       {/each}
-      {#if p.kind === 'cloud'}
+      {#if p.kind === 'cloud' || p.kind === 'text'}
         <!-- shown when the host decides -->
       {:else if p.kind && p.kind !== 'scale'}
         {#if p.kind === 'typed'}<p class="quiet">{t('typedHelp')}</p>{/if}
@@ -119,6 +121,8 @@
         <span class="quiet" dir="auto">{t('scale')}: {[`1${p.low ? ` (${p.low})` : ''}`, `${p.options.length}${p.high ? ` (${p.high})` : ''}`].join(' – ')}</span>
       {:else if p.kind === 'cloud'}
         <span class="quiet">{t('wordCloud')}</span>
+      {:else if p.kind === 'text'}
+        <span class="quiet">{t('openText')}</span>
       {:else if !board}
         <span class="quiet" dir="auto">{p.options.map((o, i) => (i === p.correct && p.kind === 'quiz' ? `✓ ${o}` : o)).join(' · ')}</span>
       {/if}

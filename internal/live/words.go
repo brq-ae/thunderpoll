@@ -13,13 +13,15 @@ type word struct {
 	Text   string `json:"text"`
 	N      int    `json:"n"`
 	Hidden bool   `json:"hidden,omitempty"` // only the host sees these
+	Held   bool   `json:"held,omitempty"`   // open text the word filter hid
 }
 
 // cloudSize is the most words on the big screen; the rest would be unreadable.
 const cloudSize = 60
 
-// words lists a word cloud, the most common first. Hidden words stay in only
-// when all is true.
+// words lists a word cloud or open text answers, the most common first. Hidden
+// ones stay in only when all is true. Open text with a rude word is hidden
+// until the host shows it; a stored mark turns the filter's choice around.
 func (e *Event) words(ctx context.Context, p *store.Poll, all bool) ([]word, error) {
 	given, err := e.st.Unmatched(ctx, p.ID)
 	if err != nil {
@@ -33,7 +35,9 @@ func (e *Event) words(ctx context.Context, p *store.Poll, all bool) ([]word, err
 	out := []word{}
 	for _, g := range given { // the most common spelling comes first
 		key := plain(g.Text)
-		if key == "" || hidden[key] && !all {
+		rude := p.Kind == store.KindText && held(g.Text)
+		gone := hidden[key] != rude
+		if key == "" || gone && !all {
 			continue
 		}
 		if i, ok := at[key]; ok {
@@ -41,24 +45,32 @@ func (e *Event) words(ctx context.Context, p *store.Poll, all bool) ([]word, err
 			continue
 		}
 		at[key] = len(out)
-		out = append(out, word{Text: g.Text, N: g.N, Hidden: hidden[key]})
+		out = append(out, word{Text: g.Text, N: g.N, Hidden: gone, Held: rude})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].N > out[j].N })
-	if !all && len(out) > cloudSize {
-		out = out[:cloudSize]
-	}
 	return out, nil
 }
 
+// most shortens a list for a screen; downloads keep every answer.
+func most(w []word) []word {
+	if len(w) > cloudSize {
+		return w[:cloudSize]
+	}
+	return w
+}
+
 // HideWord takes a word, in all its spellings, out of a word cloud, or puts it
-// back.
+// back. The same goes for an open text answer.
 func (e *Event) HideWord(ctx context.Context, poll int64, text string, hide bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	p := e.find(poll)
 	key := plain(text)
-	if p == nil || p.Kind != store.KindCloud || p.Phase == store.PhaseReady || e.data.State != store.Live || key == "" {
+	if p == nil || p.Kind != store.KindCloud && p.Kind != store.KindText || p.Phase == store.PhaseReady || e.data.State != store.Live || key == "" {
 		return ErrNotNow
+	}
+	if p.Kind == store.KindText && held(text) {
+		hide = !hide // the mark means the host showed it after all
 	}
 	if err := e.st.HideWord(ctx, poll, key, hide); err != nil {
 		return err

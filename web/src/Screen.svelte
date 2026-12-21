@@ -3,6 +3,7 @@
   import { t } from './i18n';
   import Board from './lib/Board.svelte';
   import Cloud from './lib/Cloud.svelte';
+  import Answers from './lib/Answers.svelte';
   import { Clock, sync } from './lib/clock.svelte';
   import { follow, type State } from './lib/live';
   import Results from './lib/Results.svelte';
@@ -93,6 +94,8 @@
           <p class="right">{#each s.poll.accepted as a, i}{i ? ' · ' : ''}<bdi>{a}</bdi>{/each}</p>
           <p>{t('gotRight')}: {s.poll.right} / {s.poll.total}</p>
         </div>
+      {:else if s.words && s.poll.kind === 'text'}
+        <div class="results"><Answers words={s.words} page={6} /></div>
       {:else if s.words}
         <div class="results"><Cloud words={s.words} /></div>
       {:else if s.results && s.poll.options && s.poll.kind === 'scale'}
@@ -103,6 +106,8 @@
         <p class="answer">{t('typeOnPhone')}</p>
       {:else if s.poll.kind === 'cloud'}
         <p class="answer">{t('wordOnPhone')}</p>
+      {:else if s.poll.kind === 'text'}
+        <p class="answer">{t('textOnPhone')}</p>
       {:else if s.poll.kind === 'scale' && s.poll.options}
         <div class="answer">
           <p class="points">{s.poll.options[0]?.label} – {s.poll.options.at(-1)?.label}</p>

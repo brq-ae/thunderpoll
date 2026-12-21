@@ -203,7 +203,7 @@
         <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
       {:else if s.phase === 'open' && s.poll}
         <p class="early" role="alert">{warned ? t('tooEarly') : ''}</p>
-        <button class="main" onclick={show}>{t(warned ? 'showAnyway' : quiz ? 'showAnswer' : s.poll.kind === 'cloud' ? 'showWords' : 'showResults')}</button>
+        <button class="main" onclick={show}>{t(warned ? 'showAnyway' : quiz ? 'showAnswer' : s.poll.kind === 'cloud' ? 'showWords' : s.poll.kind === 'text' ? 'showAnswers' : 'showResults')}</button>
         <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
       {:else if s.phase === 'closing'}
         <button class="main" aria-disabled="true">{t('collecting')}</button>
@@ -225,7 +225,7 @@
         {/if}
       {/if}
 
-      {#if s.poll?.kind === 'cloud'}<WordReview poll={s.poll.id} words={s.words ?? []} {act} />{/if}
+      {#if s.poll?.kind === 'cloud' || s.poll?.kind === 'text'}<WordReview poll={s.poll.id} words={s.words ?? []} {act} text={s.poll.kind === 'text'} />{/if}
       <QuestionsHost {s} {act} {site} />
       {@render join()}
       {#if !s.rehearsal}

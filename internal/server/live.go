@@ -166,7 +166,7 @@ func (a *app) vote(w http.ResponseWriter, r *http.Request, e *live.Event, who []
 		v.Poll, v.Option, v.Seq = in.Poll, in.Option, in.Seq
 		if in.Text != "" {
 			var ok bool
-			if v.Text, ok = words(in.Text, 60); !ok {
+			if v.Text, ok = words(in.Text, 200); !ok {
 				http.Error(w, "unreadable answer", http.StatusBadRequest)
 				return
 			}
@@ -230,6 +230,8 @@ func fail(w http.ResponseWriter, err error) {
 		http.Error(w, "not found", http.StatusNotFound)
 	case errors.Is(err, live.ErrNotNow):
 		http.Error(w, "not possible right now", http.StatusConflict)
+	case errors.Is(err, live.ErrTooLong):
+		http.Error(w, "unreadable answer", http.StatusBadRequest)
 	default:
 		slog.Error("Request failed", "error", err)
 		http.Error(w, "something went wrong", http.StatusInternalServerError)

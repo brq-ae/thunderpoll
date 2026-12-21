@@ -60,6 +60,7 @@
     <button onclick={() => add()}>+ {t('addQuestion')}</button>
     <button onclick={() => add({ kind: 'scale', points: 5 })}>+ {t('addScale')}</button>
     <button onclick={() => add({ kind: 'cloud' })}>+ {t('addCloud')}</button>
+    <button onclick={() => add({ kind: 'text' })}>+ {t('addText')}</button>
   </div>
   <div class="adds">
     <button onclick={() => addQuiz('quiz')}>+ {t('addQuiz')}</button>

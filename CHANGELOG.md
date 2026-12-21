@@ -2,6 +2,14 @@
 
 Every release is listed here, newest first.
 
+## v0.10.0 "In Their Words", 2026-12-21
+
+- Open text: people answer in their own words, up to 200 characters. Only you see the answers until you show them, and you can hide any of them.
+- Answers with rude words stay hidden unless you show them.
+- The big screen shows six answers at a time and turns the page by itself.
+- Ask now can start an open text question too.
+- Tested: another device can take over the event if your laptop fails.
+
 ## v0.9.0 "Ready Room", 2026-12-21
 
 - Ask now: say a question aloud, tap yes or no, A to D, a scale or a word cloud, and it starts at once.

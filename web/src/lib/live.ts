@@ -3,7 +3,7 @@ import { sync } from './clock.svelte';
 
 export type Option = { id: number; label: string; letter: string };
 // A plain question has no kind.
-export type Kind = 'quiz' | 'typed' | 'board' | 'podium' | 'scale' | 'cloud';
+export type Kind = 'quiz' | 'typed' | 'board' | 'podium' | 'scale' | 'cloud' | 'text';
 export type Poll = {
   id: number;
   question: string;
@@ -25,7 +25,7 @@ export type Poll = {
 export type Line = { id?: number; name: string; score: number; place: number };
 export type Me = { name: string; rename?: boolean; more?: boolean; total: number; place?: number; points: number; right?: boolean };
 export type Given = { text: string; n: number };
-export type Word = { text: string; n: number; hidden?: boolean };
+export type Word = { text: string; n: number; hidden?: boolean; held?: boolean };
 export type Asked = { id: number; text: string; name?: string; likes: number; state?: 'waiting' | 'live' | 'hidden'; held?: boolean; suggested?: boolean };
 export type Phase = 'soon' | 'ended' | 'waiting' | 'reading' | 'open' | 'closing' | 'shown' | 'hidden';
 export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean; kind?: Kind; correct: number; seconds?: number; strict?: boolean; low?: string; high?: string };

@@ -3,6 +3,7 @@
   import { t } from './i18n';
   import Board from './lib/Board.svelte';
   import Cloud from './lib/Cloud.svelte';
+  import Answers from './lib/Answers.svelte';
   import { Clock, sync } from './lib/clock.svelte';
   import Credit from './lib/Credit.svelte';
   import { follow, pause, type State, type You } from './lib/live';
@@ -177,7 +178,15 @@
         {#if s.me}<p class="score"><bdi>+{s.me.points}</bdi> · {t('total')}: <strong>{s.me.total}</strong>{#if s.me.place}{' · '}{t('place')}: <strong>{s.me.place}</strong>{/if}</p>{/if}
       {/if}
     {/if}
-    {#if (poll.kind === 'typed' || poll.kind === 'cloud') && (s.phase === 'open' || s.phase === 'closing')}
+    {#if poll.kind === 'text' && (s.phase === 'open' || s.phase === 'closing')}
+      <form class="typed" onsubmit={write}>
+        <label for="words">{t('yourAnswer')}</label>
+        <textarea id="words" bind:value={words} maxlength="200" rows="4" dir="auto" readonly={!open}></textarea>
+        <p class="quiet" aria-live="off"><bdi dir="ltr">{[...words].length} / 200</bdi> · {t('textPrivate')}</p>
+        <button class="main" aria-disabled={open ? undefined : 'true'}>{t('send')}</button>
+        {#if answer?.text}<p>{t('youSent')}: <strong><bdi>{answer.text}</bdi></strong></p>{/if}
+      </form>
+    {:else if (poll.kind === 'typed' || poll.kind === 'cloud') && (s.phase === 'open' || s.phase === 'closing')}
       <form class="typed" onsubmit={write}>
         <label for="words">{t(poll.kind === 'cloud' ? 'yourWord' : 'yourAnswer')}</label>
         <input id="words" bind:value={words} maxlength={poll.kind === 'cloud' ? 30 : 60} dir="auto" autocomplete="off" autocapitalize="none" spellcheck="false" readonly={!open} />
@@ -200,11 +209,11 @@
         {/each}
       </div>
     {/if}
-    <p class={['status', { good: s.phase === 'open' && answered && !sending, reserve: s.phase === 'open' }]} role="status">{#if sending}{slow ? t('retrying') : t('sending')}{:else if lateFor === poll.id}{t('late')}{:else if s.phase === 'open'}{answered ? `✓ ${t(open ? 'saved' : 'savedNow')}` : timeUp || poll.kind === 'typed' || poll.kind === 'cloud' ? '' : t('choose')}{:else if s.phase === 'closing'}{t('collecting')}{:else if s.phase === 'hidden'}{t('finished')}{/if}</p>
+    <p class={['status', { good: s.phase === 'open' && answered && !sending, reserve: s.phase === 'open' }]} role="status">{#if sending}{slow ? t('retrying') : t('sending')}{:else if lateFor === poll.id}{t('late')}{:else if s.phase === 'open'}{answered ? `✓ ${t(open ? 'saved' : 'savedNow')}` : timeUp || poll.kind === 'typed' || poll.kind === 'cloud' || poll.kind === 'text' ? '' : t('choose')}{:else if s.phase === 'closing'}{t('collecting')}{:else if s.phase === 'hidden'}{t('finished')}{/if}</p>
     {#if s.results && poll.options && poll.kind === 'scale'}
       <Columns options={poll.options} results={s.results} low={poll.low} high={poll.high} mine={chosen} />
     {:else if s.results && poll.options}<Results options={poll.options} results={s.results} mine={chosen} correct={poll.correct} />{/if}
-    {#if s.words}<Cloud words={s.words.slice(0, 20)} />{/if}
+    {#if s.words && poll.kind === 'text'}<Answers words={s.words.slice(0, 20)} />{:else if s.words}<Cloud words={s.words.slice(0, 20)} />{/if}
   {/if}
   {#if !online}<p class="offline" role="status">{t('reconnecting')}</p>{/if}
   <p class="unseen" role="status">{news}</p>
@@ -233,9 +242,15 @@
     display: grid;
     gap: 0.5rem;
   }
-  .typed input {
+  .typed input,
+  .typed textarea {
     min-height: 3.5rem;
     font-size: 1.25rem;
+  }
+  .typed textarea {
+    resize: vertical;
+    font: inherit;
+    font-size: 1.125rem;
   }
   .scale {
     display: grid;

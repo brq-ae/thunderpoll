@@ -5,7 +5,8 @@ import (
 	"time"
 )
 
-// HiddenWords lists the words the host took out of a word cloud.
+// HiddenWords lists the words the host took out of a word cloud. For open text
+// it lists the answers whose place differs from the rude-word filter's choice.
 func (s *Store) HiddenWords(ctx context.Context, poll int64) (map[string]bool, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT word FROM hidden_words WHERE poll_id = ?", poll)
 	if err != nil {
@@ -32,7 +33,7 @@ func (s *Store) HideWord(ctx context.Context, poll int64, word string, hide bool
 	}
 	defer tx.Rollback()
 	if err := one(tx.ExecContext(ctx, `UPDATE events SET active_at = ?1 WHERE state = 'live' AND id =
-		(SELECT event_id FROM polls WHERE id = ?2 AND kind = 'cloud' AND phase <> 'ready')`, time.Now().Unix(), poll)); err != nil {
+		(SELECT event_id FROM polls WHERE id = ?2 AND kind IN ('cloud', 'text') AND phase <> 'ready')`, time.Now().Unix(), poll)); err != nil {
 		return err
 	}
 	q := "DELETE FROM hidden_words WHERE poll_id = ? AND word = ?"
