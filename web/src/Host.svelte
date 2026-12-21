@@ -12,7 +12,7 @@
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.svelte';
 
-  type Card = { id: number; title: string; state: 'draft' | 'live' | 'ended'; questions: number; asked: number; people: number; at: number };
+  type Card = { id: number; title: string; state: 'draft' | 'live' | 'ended'; questions: number; asked: number; people: number; at: number; rehearsal?: number };
   let { setup = false, username = '', events: first, hosts, privacy }: { setup?: boolean; username?: string; events?: Card[]; hosts?: HostList | null; privacy?: PrivacyInfo | null } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -57,7 +57,7 @@
   const facts = (e: Card) => {
     const when = day(e.at);
     if (e.state === 'live') return `${t('people')}: ${e.people} · ${t('questions')}: ${e.asked} / ${e.questions}`;
-    if (e.state === 'draft') return `${t('questions')}: ${e.questions} · ${when}`;
+    if (e.state === 'draft') return `${t('questions')}: ${e.questions} · ${e.rehearsal ? t('rehearsingNow') : when}`;
     return `${t('attended')}: ${e.people} · ${when}`;
   };
 
@@ -192,6 +192,7 @@
               <li>
                 <div class="what"><strong dir="auto">{e.title}</strong><span class="quiet">{facts(e)}</span></div>
                 <a class="button" href="/host/events/{e.id}" aria-label="{t(e.state === 'live' ? 'goBack' : e.state === 'draft' ? 'open' : 'results')}: {e.title}">{t(e.state === 'live' ? 'goBack' : e.state === 'draft' ? 'open' : 'results')}</a>
+                {#if e.rehearsal}<a class="button rehearsing" href="/host/events/{e.rehearsal}" aria-label="{t('goToRehearsal')}: {e.title}">{t('goToRehearsal')}</a>{/if}
                 {#if e.state !== 'live'}
                   <button onclick={() => (more = more === e.id ? 0 : e.id)} aria-expanded={more === e.id} aria-label="{t('more')}: {e.title}">{t('more')}</button>
                   {#if more === e.id}
@@ -361,6 +362,9 @@
   .live .button {
     background: var(--sun);
     color: var(--night);
+  }
+  .rehearsing {
+    box-shadow: inset 0 0 0 2px var(--acc);
   }
   .more {
     flex-basis: 100%;

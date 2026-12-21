@@ -33,6 +33,8 @@
   let sure = $state(false);
   let aiOpen = $state(false);
   let discarding = $state(false);
+  // A rehearsal may be running on another of the host's devices.
+  let rehearsing = $state(0);
   let early = $state(false);
   let changed = 0;
 
@@ -132,6 +134,22 @@
     if (s.rehearses && s.stage === 'ended') location.replace(`/host/events/${s.rehearses}`);
   });
 
+  onMount(() => {
+    if (s.stage !== 'draft' || s.rehearses) return;
+    const look = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const r = await fetch(`/host/events/${id}/rehearsal`).catch(() => undefined);
+      if (r?.ok) rehearsing = (await r.json()).id;
+    };
+    look();
+    const every = setInterval(look, 5000);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearInterval(every);
+      document.removeEventListener('visibilitychange', look);
+    };
+  });
+
   // A new event left with nothing in it is not kept. The server checks again.
   const empty = () => s.stage === 'draft' && !s.rehearsal && !polls.length && title === first.title;
   const tidy = () => fetch(`/host/events/${id}/tidy`, { method: 'POST', keepalive: true }).catch(() => undefined);
@@ -191,6 +209,12 @@
         <h1>{t('prepare')}</h1>
         {#if !discarding}<button class="danger" onclick={discard}>{t('discardEvent')}</button>{/if}
       </div>
+      {#if rehearsing}
+        <div class="rehearsing" role="status">
+          <p>{t('rehearsalRunning')}</p>
+          <a class="button" href="/host/events/{rehearsing}">{t('goToRehearsal')}</a>
+        </div>
+      {/if}
       {#if discarding}
         <div class="discard" role="alert">
           <p>{t('discardHelp')}</p>
@@ -214,8 +238,13 @@
       <section class="ready">
         <button class="main" onclick={() => press({ do: 'open' })}>{t('openEvent')}</button>
         <p class="quiet">{t('openHelp')}</p>
-        <button onclick={rehearse}>{t('rehearse')}</button>
-        <p class="quiet">{t('rehearseHelp')}</p>
+        {#if rehearsing}
+          <button onclick={rehearse}>{t('rehearseAgain')}</button>
+          <p class="quiet">{t('rehearseAgainHelp')}</p>
+        {:else}
+          <button onclick={rehearse}>{t('rehearse')}</button>
+          <p class="quiet">{t('rehearseHelp')}</p>
+        {/if}
       </section>
       {@render join()}
     {:else if s.stage === 'live'}
@@ -409,6 +438,17 @@
     flex: 1;
     background: var(--card);
     box-shadow: inset 0 0 0 1px var(--hair);
+  }
+  .rehearsing {
+    display: grid;
+    gap: 0.5rem;
+    padding: 1rem;
+    border: 2px dashed var(--acc);
+    border-radius: 1rem;
+  }
+  .rehearsing .button {
+    background: var(--acc);
+    color: var(--on);
   }
   .rehearsal {
     padding: 1rem;

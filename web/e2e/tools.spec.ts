@@ -103,3 +103,27 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     expect(problems).toEqual([]);
   });
 }
+
+test('a second device joins the rehearsal', async ({ browser }) => {
+  const tablet = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+  await signIn(tablet.request);
+  const { id } = await (await tablet.request.post('/host/events', { data: { do: 'sample' } })).json();
+  const t = await tablet.newPage();
+  await t.goto(`/host/events/${id}`);
+  await press(t, 'Rehearse');
+  await expect(t.getByText('Rehearsal', { exact: true })).toBeVisible();
+
+  const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await tablet.storageState() })).newPage();
+  await phone.goto('/host');
+  await expect(phone.getByText(/Rehearsing now/).first()).toBeVisible();
+  await phone.goto(`/host/events/${id}`);
+  await expect(phone.getByText('A rehearsal of this event is running, maybe on another device.')).toBeVisible();
+  await healthy(phone, 'en-tools-rehearsal-running');
+  await phone.getByRole('link', { name: 'Go to the rehearsal' }).click();
+  await expect(phone.getByRole('button', { name: 'Finish the rehearsal' })).toBeVisible();
+  // Both devices run the same rehearsal: what one does, the other sees.
+  await expect(async () => {
+    await phone.getByRole('button', { name: /^Start:/ }).click({ timeout: 500 });
+    await expect(t.getByRole('button', { name: /^Show/ }).first()).toBeVisible({ timeout: 1000 });
+  }).toPass();
+});

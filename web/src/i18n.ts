@@ -384,6 +384,11 @@ const en = {
   timersChanged: 'Timers changed',
   secondsShort: 's',
   strictTick: 'Strict',
+  rehearsingNow: 'Rehearsing now',
+  goToRehearsal: 'Go to the rehearsal',
+  rehearsalRunning: 'A rehearsal of this event is running, maybe on another device.',
+  rehearseAgain: 'Start a new rehearsal',
+  rehearseAgainHelp: 'This ends the rehearsal running now, on every device.',
 };
 
 export type Text = keyof typeof en;
@@ -776,6 +781,11 @@ const ar: Record<Text, string> = {
   timersChanged: 'تم تغيير المؤقتات',
   secondsShort: 'ث',
   strictTick: 'صارم',
+  rehearsingNow: 'تجربة جارية الآن',
+  goToRehearsal: 'الانتقال إلى التجربة',
+  rehearsalRunning: 'هناك تجربة جارية لهذه الفعالية، ربما على جهاز آخر.',
+  rehearseAgain: 'بدء تجربة جديدة',
+  rehearseAgainHelp: 'سيؤدي هذا إلى إنهاء التجربة الجارية الآن على كل الأجهزة.',
 };
 
 // The server already chose the language and wrote it on the page.

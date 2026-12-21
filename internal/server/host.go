@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -355,6 +356,17 @@ func (a *app) deleteEvent(w http.ResponseWriter, r *http.Request, e *live.Event)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// rehearsal names the rehearsal of an event running now, or 0, so a second
+// device can join the host's rehearsal instead of starting another.
+func (a *app) rehearsal(w http.ResponseWriter, r *http.Request, e *live.Event) {
+	ids, err := a.st.Rehearsals(r.Context(), e.ID())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, fmt.Sprintf(`{"id":%d}`, slices.Max(append(ids, 0))))
 }
 
 // tidyEvent is sent when the host leaves an event: one left empty is removed.

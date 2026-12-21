@@ -83,3 +83,35 @@ func TestEmptyNewEventsAreTidied(t *testing.T) {
 		t.Fatalf("restore = %d", code)
 	}
 }
+
+func TestASecondDeviceFindsTheRehearsal(t *testing.T) {
+	srv, _ := running(t)
+	b, _ := signIn(t, srv.URL)
+	b.post(t, "/host/events", `{"do":"sample"}`)
+	running := func() string {
+		t.Helper()
+		_, body, err := b.read("GET", "/host/events/2/rehearsal", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	if got := running(); got != `{"id":0}` {
+		t.Fatalf("before = %s", got)
+	}
+	_, made := b.post(t, "/host/events/2/rehearse", `{}`)
+	var r struct{ ID int64 }
+	json.Unmarshal([]byte(made), &r)
+	if got := running(); got != fmt.Sprintf(`{"id":%d}`, r.ID) {
+		t.Fatalf("during = %s, made %s", got, made)
+	}
+	for _, c := range b.list(t) {
+		if c.ID == 2 && c.Rehearsal != r.ID {
+			t.Fatalf("the list = %+v", c)
+		}
+	}
+	b.post(t, fmt.Sprintf("/host/events/%d/do", r.ID), `{"do":"end"}`)
+	if got := running(); got != `{"id":0}` {
+		t.Fatalf("after = %s", got)
+	}
+}

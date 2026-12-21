@@ -111,11 +111,15 @@ type Card struct {
 	Asked     int    `json:"asked"`
 	People    int    `json:"people"`
 	At        int64  `json:"at"` // when it ended, or was last edited
+	// Rehearsal is a rehearsal of this event running now, so another device
+	// of the host can find it.
+	Rehearsal int64 `json:"rehearsal,omitempty"`
 }
 
 func (s *Store) Events(ctx context.Context, owner int64) ([]Card, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.id, e.title, e.state, count(p.id), coalesce(sum(p.phase <> 'ready'), 0), e.people,
-			CASE e.state WHEN 'ended' THEN e.ended_at ELSE e.edited_at END AS at
+			CASE e.state WHEN 'ended' THEN e.ended_at ELSE e.edited_at END AS at,
+			coalesce((SELECT max(r.id) FROM events r WHERE r.rehearses = e.id AND r.state = 'live' AND r.deleted_at = 0), 0)
 		FROM events e LEFT JOIN polls p ON p.event_id = e.id AND p.kind NOT IN ('board', 'podium')
 		WHERE e.owner = ? AND e.deleted_at = 0 AND e.rehearses IS NULL GROUP BY e.id ORDER BY at DESC, e.id DESC`, owner)
 	if err != nil {
@@ -125,7 +129,7 @@ func (s *Store) Events(ctx context.Context, owner int64) ([]Card, error) {
 	cards := []Card{}
 	for rows.Next() {
 		var c Card
-		if err := rows.Scan(&c.ID, &c.Title, &c.State, &c.Questions, &c.Asked, &c.People, &c.At); err != nil {
+		if err := rows.Scan(&c.ID, &c.Title, &c.State, &c.Questions, &c.Asked, &c.People, &c.At, &c.Rehearsal); err != nil {
 			return nil, err
 		}
 		cards = append(cards, c)

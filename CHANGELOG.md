@@ -2,6 +2,11 @@
 
 Every release is listed here, newest first.
 
+## v0.13.1 "Two Hands", 2026-12-21
+
+- Rehearse with two devices: your other devices see the running rehearsal ("Rehearsing now", "Go to the rehearsal") on Your events and at the top of the event, instead of starting a second one.
+- Starting a new rehearsal while one runs now says that it ends the one running on every device.
+
 ## v0.13.0 "Second Wind", 2026-12-21
 
 - Your events has tabs: Events, Account, Privacy and Hosts, instead of one long page.
