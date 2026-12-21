@@ -2,9 +2,11 @@
   import { onMount } from 'svelte';
   import { t } from './i18n';
   import Board from './lib/Board.svelte';
+  import Cloud from './lib/Cloud.svelte';
   import { Clock, sync } from './lib/clock.svelte';
   import { follow, type State } from './lib/live';
   import Results from './lib/Results.svelte';
+  import Columns from './lib/Columns.svelte';
   import TimeBar from './lib/TimeBar.svelte';
 
   let { id, site, state: first }: { id: number; site: string; state: State } = $props();
@@ -37,6 +39,7 @@
     void s.phase;
     void s.poll?.cancelled;
     void s.poll?.accepted?.length;
+    void s.words?.length;
     fit();
   });
 
@@ -88,10 +91,21 @@
           <p class="right">{#each s.poll.accepted as a, i}{i ? ' · ' : ''}<bdi>{a}</bdi>{/each}</p>
           <p>{t('gotRight')}: {s.poll.right} / {s.poll.total}</p>
         </div>
+      {:else if s.words}
+        <div class="results"><Cloud words={s.words} /></div>
+      {:else if s.results && s.poll.options && s.poll.kind === 'scale'}
+        <div class="results"><Columns options={s.poll.options} results={s.results} low={s.poll.low} high={s.poll.high} /></div>
       {:else if s.results && s.poll.options}
         <div class="results"><Results options={s.poll.options} results={s.results} colourful correct={s.poll.correct} /></div>
       {:else if s.poll.kind === 'typed'}
         <p class="answer">{t('typeOnPhone')}</p>
+      {:else if s.poll.kind === 'cloud'}
+        <p class="answer">{t('wordOnPhone')}</p>
+      {:else if s.poll.kind === 'scale' && s.poll.options}
+        <div class="answer">
+          <p class="points">{s.poll.options[0]?.label} – {s.poll.options.at(-1)?.label}</p>
+          {#if s.poll.low || s.poll.high}<p class="ends"><span dir="auto">{s.poll.options[0]?.label} · {s.poll.low}</span><span dir="auto">{s.poll.options.at(-1)?.label} · {s.poll.high}</span></p>{/if}
+        </div>
       {:else if s.poll.options}
         <ul>
           {#each s.poll.options as o, i (o.id)}
@@ -177,6 +191,16 @@
     width: 22rem;
     height: 22rem;
     border-radius: 1rem;
+  }
+  .points {
+    font-size: 2.5em;
+    font-weight: 700;
+  }
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    gap: 2rem;
+    color: var(--dim);
   }
   .soon {
     margin-block-start: 1rem;

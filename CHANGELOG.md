@@ -2,6 +2,12 @@
 
 Every release is listed here, newest first.
 
+## v0.7.0 "Word Play", 2026-12-21
+
+- Scales: people choose a point from 1 to anywhere up to 10, with a label at each end. The results show the average and one column for each point.
+- Word clouds: everyone sends a word or two. Only you see the words as they come in, and you can hide any of them before the room does.
+- The same word counts once, whatever capitals, accents or Arabic letter forms people used.
+
 ## v0.6.1 "New Spark", 2026-12-21
 
 - A new app icon: a speech bubble with a lightning bolt. It stands in until the final logo is chosen.

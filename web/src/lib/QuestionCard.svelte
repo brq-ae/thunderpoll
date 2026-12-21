@@ -22,6 +22,10 @@
   let correct = $state(-1);
   let seconds = $state(30);
   let strict = $state(false);
+  let points = $state(5);
+  let low = $state('');
+  let high = $state('');
+  const own = $derived(p.kind === 'scale' || p.kind === 'cloud'); // no answers to write
   const board = $derived(p.kind === 'board' || p.kind === 'podium');
   const name = $derived(p.question || t(p.kind === 'podium' ? 'podium' : p.kind === 'board' ? 'leaderboard' : 'noQuestion'));
   let was = false;
@@ -35,11 +39,14 @@
       correct = p.correct;
       seconds = p.seconds ?? 30;
       strict = p.strict ?? false;
+      points = p.options.length || 5;
+      low = p.low ?? '';
+      high = p.high ?? '';
     }
     was = open;
   });
 
-  const save = new Autosave(() => act({ do: 'edit', poll: p.id, question, options: [...options], live, kind: p.kind, correct, seconds, strict }));
+  const save = new Autosave(() => act({ do: 'edit', poll: p.id, question, options: [...options], live, kind: p.kind, correct, seconds, strict, points, low, high }));
 
   function typed() {
     leaving = false;
@@ -69,14 +76,28 @@
       <label for="q{p.id}">{t('question')} {number}</label>
       <!-- svelte-ignore a11y_autofocus -->
       <input id="q{p.id}" bind:value={question} oninput={typed} maxlength="200" dir="auto" autofocus />
-      {#each options as _, i}
+      {#if p.kind === 'scale'}
+        <label for="q{p.id}points">{t('points')}</label>
+        <select id="q{p.id}points" bind:value={points} onchange={typed}>
+          {#each [3, 4, 5, 6, 7, 10] as n}<option value={n}>1 – {n}</option>{/each}
+        </select>
+        <label for="q{p.id}low">{t('lowEnd')}</label>
+        <input id="q{p.id}low" bind:value={low} oninput={typed} maxlength="40" dir="auto" />
+        <label for="q{p.id}high">{t('highEnd')}</label>
+        <input id="q{p.id}high" bind:value={high} oninput={typed} maxlength="40" dir="auto" />
+      {:else if p.kind === 'cloud'}
+        <p class="quiet">{t('cloudHelp')}</p>
+      {/if}
+      {#each own ? [] : options as _, i}
         <label for="q{p.id}o{i}">{t(p.kind === 'typed' ? 'acceptedAnswer' : 'answer')} {i + 1}{i > (p.kind === 'typed' ? 0 : 1) ? ` (${t('optional')})` : ''}</label>
         <input id="q{p.id}o{i}" bind:value={options[i]} oninput={typed} maxlength="100" dir="auto" />
         {#if p.kind === 'quiz' && options[i]?.trim()}
           <label class="check"><input type="radio" name="right{p.id}" value={i} bind:group={correct} onchange={typed} /> {t('thisIsRight')}</label>
         {/if}
       {/each}
-      {#if p.kind}
+      {#if p.kind === 'cloud'}
+        <!-- shown when the host decides -->
+      {:else if p.kind && p.kind !== 'scale'}
         {#if p.kind === 'typed'}<p class="quiet">{t('typedHelp')}</p>{/if}
         <label for="q{p.id}time">{t('timeToAnswer')}</label>
         <select id="q{p.id}time" bind:value={seconds} onchange={typed}>
@@ -93,11 +114,15 @@
     <div class="what">
       <strong><span class="quiet">{number}.</span> <span dir="auto">{name}</span></strong>
       {#if !p.complete}
-        <span class="problem">{t(p.kind === 'quiz' ? 'unfinishedQuiz' : p.kind === 'typed' ? 'unfinishedTyped' : 'unfinished')}</span>
+        <span class="problem">{t(p.kind === 'quiz' ? 'unfinishedQuiz' : p.kind === 'typed' ? 'unfinishedTyped' : own ? 'needsQuestion' : 'unfinished')}</span>
+      {:else if p.kind === 'scale'}
+        <span class="quiet" dir="auto">{t('scale')}: {[`1${p.low ? ` (${p.low})` : ''}`, `${p.options.length}${p.high ? ` (${p.high})` : ''}`].join(' – ')}</span>
+      {:else if p.kind === 'cloud'}
+        <span class="quiet">{t('wordCloud')}</span>
       {:else if !board}
         <span class="quiet" dir="auto">{p.options.map((o, i) => (i === p.correct && p.kind === 'quiz' ? `✓ ${o}` : o)).join(' · ')}</span>
       {/if}
-      {#if p.kind && !board}<span class="quiet">{t('quiz')} · {t('timeToAnswer')}: {p.seconds}{p.strict ? ` · ${t('strict')}` : ''}</span>{/if}
+      {#if (p.kind === 'quiz' || p.kind === 'typed')}<span class="quiet">{t('quiz')} · {t('timeToAnswer')}: {p.seconds}{p.strict ? ` · ${t('strict')}` : ''}</span>{/if}
       {#if p.live}<span class="quiet">{t('liveResults')}</span>{/if}
     </div>
     <div class="do">

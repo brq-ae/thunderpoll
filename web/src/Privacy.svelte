@@ -21,7 +21,7 @@
         {#if contact}للتواصل: {@render reach()}{/if}</p>
       <h2>عند الانضمام إلى فعالية</h2>
       <p>لا تحتاج إلى حساب، ولا نسألك عن اسمك. يربط رمز عشوائي في ملف تعريف ارتباط بين إجاباتك أثناء الفعالية، ويُزال هذا الربط عند انتهائها. تبقى الإجابات لدى المضيف كنتائج إلى أن يحذف الفعالية.</p>
-      <p>في الفعاليات التي تتضمن مسابقة، تحصل على اسم مستعار يمكنك تغييره. قد يظهر الاسم ونتيجتك على الشاشة الكبيرة. بعد يوم من انتهاء الفعالية، لا يبقى أي ربط بينهما وبين هاتفك. وبعد 30 يومًا، تُحذف الأسماء والإجابات المكتوبة.</p>
+      <p>في الفعاليات التي تتضمن مسابقة، تحصل على اسم مستعار يمكنك تغييره. قد يظهر الاسم ونتيجتك على الشاشة الكبيرة. بعد يوم من انتهاء الفعالية، لا يبقى أي ربط بينهما وبين هاتفك. وبعد 30 يومًا، تُحذف الأسماء والإجابات المكتوبة. أما الكلمات المرسلة إلى سحابة الكلمات فتبقى مع النتائج مثل الإجابات الأخرى.</p>
       <h2>إذا كنت مضيفًا</h2>
       <p>نحتفظ باسم المستخدم، ونسخة مشفّرة من كلمة المرور لا يمكن قراءتها، وفعالياتك ونتائجها. تُبقيك ملفات تعريف الارتباط مسجّل الدخول وتتعرّف على جهازك. لحذف حسابك، تواصل معنا.</p>
       <h2>من المهم أن تعرف</h2>
@@ -34,7 +34,7 @@
         {#if contact}Contact: {@render reach()}{/if}</p>
       <h2>If you're joining an event</h2>
       <p>You don't need an account, and we don't ask for your name. A random code in a cookie links your answers while the event is running. When the event ends, that link is removed. The host keeps the answers as results until they delete the event.</p>
-      <p>In an event with a quiz you get a made-up name, which you can change. The name and your score can appear on the big screen. A day after the event ends, they are no longer linked to your phone. After 30 days, names and typed answers are deleted.</p>
+      <p>In an event with a quiz you get a made-up name, which you can change. The name and your score can appear on the big screen. A day after the event ends, they are no longer linked to your phone. After 30 days, names and typed answers are deleted. Words sent to a word cloud stay with the results, like other answers.</p>
       <h2>If you're a host</h2>
       <p>We keep your username, a scrambled copy of your password, your events and their results. Cookies keep you signed in and recognise your device. To have your account deleted, contact us.</p>
       <h2>Good to know</h2>

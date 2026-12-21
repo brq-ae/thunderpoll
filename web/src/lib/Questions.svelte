@@ -33,7 +33,7 @@
 
   async function remove(p: Listed, at: number) {
     if ((await act({ do: 'remove', poll: p.id })) !== 'ok') return;
-    toast.show(t('questionRemoved'), () => act({ do: 'add', question: p.question, options: p.options, live: p.live, kind: p.kind, correct: p.correct, seconds: p.seconds, strict: p.strict, at }));
+    toast.show(t('questionRemoved'), () => act({ do: 'add', question: p.question, options: p.options, live: p.live, kind: p.kind, correct: p.correct, seconds: p.seconds, strict: p.strict, points: p.options.length, low: p.low, high: p.high, at }));
   }
 
   function move(p: Listed, at: number) {
@@ -56,7 +56,11 @@
   {:else}
     <p class="quiet">{t('noQuestions')}</p>
   {/if}
-  <button onclick={() => add()}>+ {t('addQuestion')}</button>
+  <div class="adds">
+    <button onclick={() => add()}>+ {t('addQuestion')}</button>
+    <button onclick={() => add({ kind: 'scale', points: 5 })}>+ {t('addScale')}</button>
+    <button onclick={() => add({ kind: 'cloud' })}>+ {t('addCloud')}</button>
+  </div>
   <div class="adds">
     <button onclick={() => addQuiz('quiz')}>+ {t('addQuiz')}</button>
     <button onclick={() => addQuiz('typed')}>+ {t('addTyped')}</button>

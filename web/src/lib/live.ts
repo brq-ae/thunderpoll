@@ -3,12 +3,14 @@ import { sync } from './clock.svelte';
 
 export type Option = { id: number; label: string; letter: string };
 // A plain question has no kind.
-export type Kind = 'quiz' | 'typed' | 'board' | 'podium';
+export type Kind = 'quiz' | 'typed' | 'board' | 'podium' | 'scale' | 'cloud';
 export type Poll = {
   id: number;
   question: string;
   options: Option[] | null;
   kind?: Kind;
+  low?: string;
+  high?: string;
   startsAt?: number;
   seconds?: number;
   strict?: boolean;
@@ -23,8 +25,9 @@ export type Poll = {
 export type Line = { id?: number; name: string; score: number; place: number };
 export type Me = { name: string; rename?: boolean; more?: boolean; total: number; place?: number; points: number; right?: boolean };
 export type Given = { text: string; n: number };
+export type Word = { text: string; n: number; hidden?: boolean };
 export type Phase = 'soon' | 'ended' | 'waiting' | 'reading' | 'open' | 'closing' | 'shown' | 'hidden';
-export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean; kind?: Kind; correct: number; seconds?: number; strict?: boolean };
+export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean; kind?: Kind; correct: number; seconds?: number; strict?: boolean; low?: string; high?: string };
 // Asks the server to do something to the event.
 export type Act = (order: object) => Promise<Outcome>;
 export type State = {
@@ -47,6 +50,7 @@ export type State = {
   me?: Me;
   top?: Line[];
   given?: Given[];
+  words?: Word[];
 };
 export type You = { poll: number; option: number; seq: number; text?: string };
 

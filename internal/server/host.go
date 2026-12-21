@@ -88,6 +88,11 @@ type order struct {
 	Option  int64
 	Text    string
 	Player  int64
+	// For a scale:
+	Points    int
+	Low, High string
+	// For a word cloud:
+	Hidden bool
 }
 
 // read decodes a request from the host's pages, or answers it with an error.
@@ -138,6 +143,8 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 			return
 		}
 		err = e.Accept(ctx, o.Poll, text)
+	case "hideWord":
+		err = e.HideWord(ctx, o.Poll, o.Text, o.Hidden)
 	case "cancel":
 		err = e.Cancel(ctx, o.Poll)
 	case "replace":
@@ -184,8 +191,27 @@ func (o order) poll() (store.Poll, bool) {
 	case "", store.KindChoice:
 		p.Live = o.Live
 	case store.KindQuiz, store.KindTyped:
-	case store.KindBoard, store.KindPodium:
+	case store.KindBoard, store.KindPodium, store.KindCloud:
 		o.Options = nil
+	case store.KindScale:
+		p.Live = o.Live
+		if o.Points < 2 || o.Points > store.MaxPoints {
+			o.Points = 5
+		}
+		o.Options = nil
+		for i := range o.Points {
+			o.Options = append(o.Options, strconv.Itoa(i+1))
+		}
+		for _, end := range []*string{&o.Low, &o.High} {
+			if strings.TrimSpace(*end) == "" {
+				*end = ""
+			} else if text, ok := words(*end, 40); ok {
+				*end = text
+			} else {
+				return p, false
+			}
+		}
+		p.Low, p.High = o.Low, o.High
 	default:
 		return p, false
 	}
@@ -201,7 +227,7 @@ func (o order) poll() (store.Poll, bool) {
 			}
 		}
 	}
-	return p, utf8.RuneCountInString(p.Question) <= 200 && len(p.Options) <= store.MaxOptions
+	return p, utf8.RuneCountInString(p.Question) <= 200 && (len(p.Options) <= store.MaxOptions || p.Kind == store.KindScale)
 }
 
 // words cleans up something a person typed, or says it is empty, too long or

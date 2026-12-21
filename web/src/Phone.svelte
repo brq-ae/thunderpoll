@@ -2,11 +2,13 @@
   import { onMount } from 'svelte';
   import { t } from './i18n';
   import Board from './lib/Board.svelte';
+  import Cloud from './lib/Cloud.svelte';
   import { Clock, sync } from './lib/clock.svelte';
   import Credit from './lib/Credit.svelte';
   import { follow, pause, type State, type You } from './lib/live';
   import PlayerName from './lib/PlayerName.svelte';
   import Results from './lib/Results.svelte';
+  import Columns from './lib/Columns.svelte';
   import TimeBar from './lib/TimeBar.svelte';
 
   let { code, state: first, you: mine }: { code: string; state: State; you: You } = $props();
@@ -58,7 +60,7 @@
         if (next.phase !== s.phase || next.poll?.id !== s.poll?.id) {
           if (next.phase === 'open') news = `${t('newQuestion')}: ${next.poll?.question}`;
           else if (next.phase === 'reading') news = next.poll?.question ?? '';
-          else if (next.phase === 'shown') news = next.poll?.kind ? '' : t('resultsShown');
+          else if (next.phase === 'shown') news = next.poll?.kind === 'quiz' || next.poll?.kind === 'typed' ? '' : t('resultsShown');
           else news = '';
         }
         if (next.poll?.id !== s.poll?.id) words = '';
@@ -167,13 +169,20 @@
         {#if s.me}<p class="score"><bdi>+{s.me.points}</bdi> · {t('total')}: <strong>{s.me.total}</strong>{#if s.me.place}{' · '}{t('place')}: <strong>{s.me.place}</strong>{/if}</p>{/if}
       {/if}
     {/if}
-    {#if poll.kind === 'typed' && (s.phase === 'open' || s.phase === 'closing')}
+    {#if (poll.kind === 'typed' || poll.kind === 'cloud') && (s.phase === 'open' || s.phase === 'closing')}
       <form class="typed" onsubmit={write}>
-        <label for="words">{t('yourAnswer')}</label>
-        <input id="words" bind:value={words} maxlength="60" dir="auto" autocomplete="off" autocapitalize="none" spellcheck="false" readonly={!open} />
+        <label for="words">{t(poll.kind === 'cloud' ? 'yourWord' : 'yourAnswer')}</label>
+        <input id="words" bind:value={words} maxlength={poll.kind === 'cloud' ? 30 : 60} dir="auto" autocomplete="off" autocapitalize="none" spellcheck="false" readonly={!open} />
         <button class="main" aria-disabled={open ? undefined : 'true'}>{t('send')}</button>
         {#if answer?.text}<p>{t('youSent')}: <strong><bdi>{answer.text}</bdi></strong></p>{/if}
       </form>
+    {:else if (s.phase === 'open' || s.phase === 'closing') && poll.kind === 'scale' && poll.options}
+      <div class="scale" style:--n={poll.options.length}>
+        {#each poll.options as o (o.id)}
+          <button class="point" aria-pressed={o.id === chosen} aria-disabled={open ? undefined : 'true'} onclick={() => choose(o.id)} aria-label={[o.label, o === poll.options[0] ? poll.low : o === poll.options.at(-1) ? poll.high : ''].filter(Boolean).join(' · ')}>{o.label}</button>
+        {/each}
+      </div>
+      {#if poll.low || poll.high}<p class="ends" aria-hidden="true"><span dir="auto">{poll.low}</span><span dir="auto">{poll.high}</span></p>{/if}
     {:else if (s.phase === 'open' || s.phase === 'closing') && poll.options}
       <div class="options">
         {#each poll.options as o, i (o.id)}
@@ -183,8 +192,11 @@
         {/each}
       </div>
     {/if}
-    <p class={['status', { good: s.phase === 'open' && answered && !sending, reserve: s.phase === 'open' }]} role="status">{#if sending}{slow ? t('retrying') : t('sending')}{:else if lateFor === poll.id}{t('late')}{:else if s.phase === 'open'}{answered ? `✓ ${t(open ? 'saved' : 'savedNow')}` : timeUp || poll.kind === 'typed' ? '' : t('choose')}{:else if s.phase === 'closing'}{t('collecting')}{:else if s.phase === 'hidden'}{t('finished')}{/if}</p>
-    {#if s.results && poll.options}<Results options={poll.options} results={s.results} mine={chosen} correct={poll.correct} />{/if}
+    <p class={['status', { good: s.phase === 'open' && answered && !sending, reserve: s.phase === 'open' }]} role="status">{#if sending}{slow ? t('retrying') : t('sending')}{:else if lateFor === poll.id}{t('late')}{:else if s.phase === 'open'}{answered ? `✓ ${t(open ? 'saved' : 'savedNow')}` : timeUp || poll.kind === 'typed' || poll.kind === 'cloud' ? '' : t('choose')}{:else if s.phase === 'closing'}{t('collecting')}{:else if s.phase === 'hidden'}{t('finished')}{/if}</p>
+    {#if s.results && poll.options && poll.kind === 'scale'}
+      <Columns options={poll.options} results={s.results} low={poll.low} high={poll.high} mine={chosen} />
+    {:else if s.results && poll.options}<Results options={poll.options} results={s.results} mine={chosen} correct={poll.correct} />{/if}
+    {#if s.words}<Cloud words={s.words.slice(0, 20)} />{/if}
   {/if}
   {#if !online}<p class="offline" role="status">{t('reconnecting')}</p>{/if}
   <p class="unseen" role="status">{news}</p>
@@ -212,6 +224,29 @@
   .typed input {
     min-height: 3.5rem;
     font-size: 1.25rem;
+  }
+  .scale {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+  .point {
+    min-height: 3.5rem;
+    padding: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+  .point[aria-pressed='true'] {
+    background: var(--acc);
+    color: var(--on);
+  }
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-block: 0.5rem 0;
+    color: var(--dim);
+    font-size: 0.9375rem;
   }
   .verdict {
     margin-block: 0 0.5rem;

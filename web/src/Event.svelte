@@ -7,6 +7,7 @@
   import Credit from './lib/Credit.svelte';
   import EventResults from './lib/EventResults.svelte';
   import FixAnswer from './lib/FixAnswer.svelte';
+  import WordReview from './lib/WordReview.svelte';
   import { follow, type State } from './lib/live';
   import Questions from './lib/Questions.svelte';
   import SaveStatus from './lib/SaveStatus.svelte';
@@ -198,7 +199,7 @@
         <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
       {:else if s.phase === 'open' && s.poll}
         <p class="early" role="alert">{warned ? t('tooEarly') : ''}</p>
-        <button class="main" onclick={show}>{t(warned ? 'showAnyway' : quiz ? 'showAnswer' : 'showResults')}</button>
+        <button class="main" onclick={show}>{t(warned ? 'showAnyway' : quiz ? 'showAnswer' : s.poll.kind === 'cloud' ? 'showWords' : 'showResults')}</button>
         <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
       {:else if s.phase === 'closing'}
         <button class="main" aria-disabled="true">{t('collecting')}</button>
@@ -210,7 +211,7 @@
         {/if}
         {#if quiz && s.poll}
           {#if !s.poll.cancelled && !s.poll.final}{#key s.poll.id}<FixAnswer poll={s.poll} given={s.given} {act} />{/key}{/if}
-        {:else if s.poll?.kind}
+        {:else if s.poll?.kind === 'board' || s.poll?.kind === 'podium'}
           <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('takeOff')}</button>
         {:else if s.poll && s.phase === 'shown'}
           <button onclick={() => press({ do: 'hide', poll: s.poll?.id })}>{t('hideResults')}</button>
@@ -219,6 +220,7 @@
         {/if}
       {/if}
 
+      {#if s.poll?.kind === 'cloud'}<WordReview poll={s.poll.id} words={s.words ?? []} {act} />{/if}
       {@render join()}
       {#if !s.rehearsal}
         <Questions {polls} {act} />

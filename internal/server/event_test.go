@@ -417,3 +417,37 @@ func TestPlainFormVote(t *testing.T) {
 		t.Fatalf("after voting = %d %v %s", code, err, page)
 	}
 }
+
+func TestScaleAndWordCloudOverTheWeb(t *testing.T) {
+	srv, _ := running(t)
+	_, do := signIn(t, srv.URL)
+	s := do(`{"do":"add","kind":"scale","question":"Ready?","points":7,"low":" Not   at all ","high":"Fully","options":["x"]}`)
+	scale := s.Polls[3]
+	if !scale.Complete || len(scale.Options) != 7 || scale.Options[6] != "7" || scale.Low != "Not at all" || scale.High != "Fully" {
+		t.Fatalf("scale = %+v", scale)
+	}
+	if s = do(`{"do":"add","kind":"scale","question":"Default","points":99}`); len(s.Polls[4].Options) != 5 {
+		t.Errorf("a scale of 99 points became %v", s.Polls[4].Options)
+	}
+	s = do(`{"do":"add","kind":"cloud","question":"One word?","options":["a","b"]}`)
+	cloud := s.Polls[5]
+	if !cloud.Complete || len(cloud.Options) != 0 {
+		t.Fatalf("cloud = %+v", cloud)
+	}
+	phone := newBrowser(srv.URL)
+	phone.read("GET", "/"+s.Code, "", "")
+	do(fmt.Sprintf(`{"do":"start","poll":%d}`, cloud.ID))
+	if code, body, err := phone.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"seq":1,"text":"  Busy  "}`, cloud.ID)); err != nil || code != 200 || !strings.Contains(body, `"text":"Busy"`) {
+		t.Errorf("word = %d %s %v", code, body, err)
+	}
+	s = do(fmt.Sprintf(`{"do":"hideWord","poll":%d,"text":"busy","hidden":true}`, cloud.ID))
+	if len(s.Words) != 1 || !s.Words[0].Hidden {
+		t.Errorf("host words = %+v", s.Words)
+	}
+	if s = do(fmt.Sprintf(`{"do":"show","poll":%d}`, cloud.ID)); s.Poll == nil || len(s.Words) != 1 {
+		t.Errorf("shown = %+v", s)
+	}
+	if _, page, _ := phone.read("GET", "/"+s.Code, "", ""); strings.Contains(page, `"words"`) || !strings.Contains(page, `"text":"Busy"`) {
+		t.Errorf("the phone page shows a hidden word, or lost its own: %s", page)
+	}
+}

@@ -2,10 +2,12 @@
   import { onMount } from 'svelte';
   import { t } from '../i18n';
   import Board from './Board.svelte';
-  import type { Line, Option } from './live';
+  import Cloud from './Cloud.svelte';
+  import type { Line, Option, Word } from './live';
   import Results from './Results.svelte';
+  import Columns from './Columns.svelte';
 
-  type Result = { question: string; kind?: string; options?: Option[]; results?: number[]; total: number; right?: number; correct?: number; accepted?: string[]; cancelled?: boolean };
+  type Result = { question: string; kind?: string; options?: Option[]; results?: number[]; total: number; right?: number; correct?: number; accepted?: string[]; cancelled?: boolean; low?: string; high?: string; words?: Word[] };
   let { id }: { id: number } = $props();
   let list = $state.raw<Result[]>();
   let winners = $state.raw<Line[]>();
@@ -38,10 +40,12 @@
   {#each list as r, i}
     <section aria-labelledby="r{i}">
       <h2 id="r{i}" dir="auto">{r.question}</h2>
-      <p class="quiet">{t('answered')}: {r.total}{#if r.kind && !r.cancelled}{' · '}{t('gotRight')}: {r.right ?? 0}{/if}</p>
+      <p class="quiet">{t('answered')}: {r.total}{#if (r.kind === 'quiz' || r.kind === 'typed') && !r.cancelled}{' · '}{t('gotRight')}: {r.right ?? 0}{/if}</p>
       {#if r.cancelled}<p>{t('notCounted')}</p>{/if}
       {#if r.accepted}<p>{t('theAnswer')}: <strong>{#each r.accepted as a, j}{j ? ' · ' : ''}<bdi>{a}</bdi>{/each}</strong></p>{/if}
-      {#if r.options && r.results}<Results options={r.options} results={r.results} correct={r.correct} />{/if}
+      {#if r.words?.length}<Cloud words={r.words} />{/if}
+      {#if r.options && r.results && r.kind === 'scale'}<Columns options={r.options} results={r.results} low={r.low} high={r.high} />
+      {:else if r.options && r.results}<Results options={r.options} results={r.results} correct={r.correct} />{/if}
     </section>
   {:else}
     <p>{t('noResults')}</p>

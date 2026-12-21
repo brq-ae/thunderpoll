@@ -261,6 +261,9 @@ type poll struct {
 	Question string   `json:"question"`
 	Options  []option `json:"options"`
 	Kind     string   `json:"kind,omitempty"` // empty for a plain question
+	// Only for a scale:
+	Low  string `json:"low,omitempty"`
+	High string `json:"high,omitempty"`
 	// Only for a quiz question:
 	StartsAt int64 `json:"startsAt,omitempty"`
 	Seconds  int   `json:"seconds,omitempty"`
@@ -286,6 +289,8 @@ type listed struct {
 	Correct  int      `json:"correct"` // the place of the right answer, or -1
 	Seconds  int      `json:"seconds,omitempty"`
 	Strict   bool     `json:"strict,omitempty"`
+	Low      string   `json:"low,omitempty"`
+	High     string   `json:"high,omitempty"`
 }
 
 // State is what a device draws. Phones never receive results early: the fields
@@ -301,6 +306,7 @@ type State struct {
 	// Rehearsal marks every screen, so nobody takes it for the real event.
 	Rehearsal bool   `json:"rehearsal,omitempty"`
 	Board     []line `json:"board,omitempty"`
+	Words     []word `json:"words,omitempty"` // a word cloud, once it is shown
 	Turn      int    `json:"turn,omitempty"`
 	// Only for the host:
 	Stage     string        `json:"stage,omitempty"` // draft, live, ended
@@ -315,6 +321,14 @@ type State struct {
 var letters = map[string][]string{
 	"en": {"A", "B", "C", "D", "E", "F"},
 	"ar": {"أ", "ب", "ج", "د", "هـ", "و"},
+}
+
+// letter names an option on screen. A scale's points are their own names.
+func (e *Event) letter(p *store.Poll, i int) string {
+	if p.Kind == store.KindScale {
+		return p.Options[i].Label
+	}
+	return letters[e.data.Lang][i]
 }
 
 func (e *Event) ID() int64    { return e.id }
@@ -393,6 +407,7 @@ func (e *Event) publish(ctx context.Context) error {
 	phone := State{Title: e.data.Title, Phase: "waiting", Rehearsal: e.data.Rehearses != 0, Turn: e.turn}
 	answered := 0
 	var given []store.Given
+	var review []word // the host sees every word as it comes in
 	if e.data.State == store.Draft {
 		phone.Phase = "soon"
 	} else if e.data.State == store.Ended {
@@ -409,14 +424,14 @@ func (e *Event) publish(ctx context.Context) error {
 		for _, n := range counts {
 			answered += n
 		}
-		phone.Poll = &poll{ID: p.ID, Question: p.Question}
+		phone.Poll = &poll{ID: p.ID, Question: p.Question, Low: p.Low, High: p.High}
 		if p.Kind != store.KindChoice {
 			phone.Poll.Kind = p.Kind
 		}
 		results := make([]int, len(p.Options))
-		if p.Kind == store.KindChoice || p.Kind == store.KindQuiz {
+		if p.Kind == store.KindChoice || p.Kind == store.KindQuiz || p.Kind == store.KindScale {
 			for i, o := range p.Options {
-				phone.Poll.Options = append(phone.Poll.Options, option{o.ID, o.Label, letters[e.data.Lang][i]})
+				phone.Poll.Options = append(phone.Poll.Options, option{o.ID, o.Label, e.letter(p, i)})
 				results[i] = counts[o.ID]
 			}
 		}
@@ -429,6 +444,15 @@ func (e *Event) publish(ctx context.Context) error {
 			phone.Board = e.top(5, false)
 		case p.Kind == store.KindPodium:
 			phone.Board = e.top(3, false)
+		case p.Kind == store.KindCloud:
+			if review, err = e.words(ctx, p, true); err != nil {
+				return err
+			}
+			if p.Phase == store.PhaseShown {
+				if phone.Words, err = e.words(ctx, p, false); err != nil {
+					return err
+				}
+			}
 		case p.Phase == store.PhaseShown || p.Live && p.Phase == store.PhaseOpen && answered >= minimumLive:
 			phone.Results = results
 		}
@@ -440,6 +464,9 @@ func (e *Event) publish(ctx context.Context) error {
 	host.Stage, host.Lang, host.EndedAt = e.data.State, e.data.Lang, e.data.EndedAt
 	host.Rehearses = e.data.Rehearses
 	host.Given = given
+	if review != nil {
+		host.Words = review
+	}
 	if e.data.State == store.Live {
 		host.Top = e.top(5, true)
 	}
@@ -457,6 +484,7 @@ func (e *Event) publish(ctx context.Context) error {
 		if p.Quiz() {
 			l.Seconds, l.Strict = p.Seconds, p.Strict
 		}
+		l.Low, l.High = p.Low, p.High
 		host.Polls = append(host.Polls, l)
 	}
 	for role, st := range [roles]State{Phone: phone, Screen: screen, Host: host} {
@@ -840,6 +868,9 @@ type Result struct {
 	Correct   int64    `json:"correct,omitempty"`
 	Accepted  []string `json:"accepted,omitempty"`
 	Cancelled bool     `json:"cancelled,omitempty"`
+	Low       string   `json:"low,omitempty"`
+	High      string   `json:"high,omitempty"`
+	Words     []word   `json:"words,omitempty"`
 }
 
 type Summary struct {
@@ -861,7 +892,12 @@ func (e *Event) Results(ctx context.Context) (Summary, error) {
 		if err != nil {
 			return out, err
 		}
-		r := Result{Question: p.Question, Cancelled: p.Cancelled}
+		r := Result{Question: p.Question, Cancelled: p.Cancelled, Low: p.Low, High: p.High}
+		if p.Kind == store.KindCloud {
+			if r.Words, err = e.words(ctx, &p, false); err != nil {
+				return out, err
+			}
+		}
 		if p.Kind != store.KindChoice {
 			r.Kind = p.Kind
 		}
@@ -879,7 +915,7 @@ func (e *Event) Results(ctx context.Context) (Summary, error) {
 			if o.Correct {
 				r.Correct = o.ID
 			}
-			r.Options = append(r.Options, option{o.ID, o.Label, letters[e.data.Lang][i]})
+			r.Options = append(r.Options, option{o.ID, o.Label, e.letter(&p, i)})
 			r.Results = append(r.Results, counts[o.ID])
 		}
 		out.Questions = append(out.Questions, r)
