@@ -108,13 +108,26 @@ func hash(token string) []byte {
 
 func (a *app) phone(next func(http.ResponseWriter, *http.Request, *live.Event, []byte)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		e, err := a.live.ByCode(r.Context(), r.PathValue("code"))
+		e, old, err := a.live.ByCode(r.Context(), r.PathValue("code"))
 		if err != nil {
 			fail(w, err)
 			return
 		}
+		if !a.mayJoin(r, e, old) {
+			refuse(w, http.StatusForbidden, "joiningStopped")
+			return
+		}
 		next(w, r, e, a.participant(w, r, e))
 	}
+}
+
+// mayJoin says whether this phone may use the event: always once it is in,
+// and for newcomers only while joining is open and with the current code.
+func (a *app) mayJoin(r *http.Request, e *live.Event, old bool) bool {
+	if c, err := r.Cookie("p" + strconv.FormatInt(e.ID(), 10)); err == nil && len(c.Value) == 26 {
+		return true
+	}
+	return !old && e.Joining()
 }
 
 func (a *app) phoneLive(w http.ResponseWriter, r *http.Request, e *live.Event, who []byte) {

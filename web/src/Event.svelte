@@ -9,6 +9,8 @@
   import FixAnswer from './lib/FixAnswer.svelte';
   import WordReview from './lib/WordReview.svelte';
   import QuestionsHost from './lib/QuestionsHost.svelte';
+  import QuickAsk from './lib/QuickAsk.svelte';
+  import JoinControls from './lib/JoinControls.svelte';
   import { follow, type State } from './lib/live';
   import Questions from './lib/Questions.svelte';
   import SaveStatus from './lib/SaveStatus.svelte';
@@ -140,6 +142,7 @@
     <p dir="ltr"><strong>{link.replace(/^https?:\/\//, '')}</strong></p>
     <a class="button" href="/screen/{id}" target="_blank">{t('openScreen')}</a>
     <button onclick={copy}>{t('copyLink')}</button>
+    {#if s.stage === 'live' && !s.rehearsal}<JoinControls {act} closed={!!s.closed} />{/if}
   </section>
 {/snippet}
 
@@ -210,6 +213,7 @@
         {:else}
           <p>{t('lastQuestion')}</p>
         {/if}
+        <QuickAsk {act} />
         {#if quiz && s.poll}
           {#if !s.poll.cancelled && !s.poll.final}{#key s.poll.id}<FixAnswer poll={s.poll} given={s.given} {act} />{/key}{/if}
         {:else if s.poll?.kind === 'board' || s.poll?.kind === 'podium'}

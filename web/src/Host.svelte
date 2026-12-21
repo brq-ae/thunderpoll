@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Reset from './lib/Reset.svelte';
   import { onMount } from 'svelte';
   import { day, other, t, type Text } from './i18n';
   import Account from './lib/Account.svelte';
@@ -17,13 +18,14 @@
   let events = $state.raw(first ?? []);
   // An invitation's secret part comes after the #.
   const invited = location.hash.startsWith('#invite-') ? location.hash.slice(8) : '';
+  const resetCode = location.hash.startsWith('#reset-') ? location.hash.slice(7) : '';
   // svelte-ignore state_referenced_locally
   let invite = $state(setup ? '' : invited);
   let more = $state(0);
   let problem = $state<Text | ''>('');
   let busy = $state(false);
   const signedIn = $derived(!!username);
-  const heading = $derived(signedIn ? t('yourEvents') : t(setup || invite ? 'signUpTitle' : 'signInTitle'));
+  const heading = $derived(signedIn ? t('yourEvents') : t(resetCode && !signedIn ? 'resetTitle' : setup || invite ? 'signUpTitle' : 'signInTitle'));
   const groups = $derived([
     { state: 'live', name: t('liveNow') },
     { state: 'draft', name: t('readyToRun') },
@@ -116,7 +118,9 @@
       <h1>{heading}</h1>
       {#if signedIn && events.length}<button class="new" onclick={() => create('empty')}>{t('newEvent')}</button>{/if}
     </div>
-    {#if !signedIn}
+    {#if !signedIn && resetCode}
+      <Reset code={resetCode} />
+    {:else if !signedIn}
       <Door {setup} bind:invite />
     {:else}
       {#each groups as g (g.state)}

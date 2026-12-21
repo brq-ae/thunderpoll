@@ -98,6 +98,7 @@ type Event struct {
 	QA       string
 	OnScreen int64
 	Helper   string
+	Joining  bool // new people may join
 }
 
 // Card is one line in a host's list of events.
@@ -160,6 +161,9 @@ func (s *Store) create(ctx context.Context, e Event) (int64, error) {
 			return 0, err
 		}
 		e.Code = fmt.Sprint(100000 + n.Int64())
+		if _, _, err := s.CodeOf(ctx, e.Code); err == nil {
+			continue
+		}
 		id, err := s.createEvent(ctx, e)
 		if err != nil && strings.Contains(err.Error(), "events.code") {
 			continue // that number is already in use
@@ -441,7 +445,7 @@ func (s *Store) EventByCode(ctx context.Context, code string) (id int64, err err
 
 func (s *Store) LoadEvent(ctx context.Context, id int64) (Event, error) {
 	e := Event{ID: id}
-	err := s.db.QueryRowContext(ctx, "SELECT coalesce(owner, 0), title, lang, code, state, ended_at, current_poll, coalesce(rehearses, 0), qa, on_screen, helper FROM events WHERE id = ? AND deleted_at = 0", id).Scan(&e.Owner, &e.Title, &e.Lang, &e.Code, &e.State, &e.EndedAt, &e.Current, &e.Rehearses, &e.QA, &e.OnScreen, &e.Helper)
+	err := s.db.QueryRowContext(ctx, "SELECT coalesce(owner, 0), title, lang, code, state, ended_at, current_poll, coalesce(rehearses, 0), qa, on_screen, helper, joining FROM events WHERE id = ? AND deleted_at = 0", id).Scan(&e.Owner, &e.Title, &e.Lang, &e.Code, &e.State, &e.EndedAt, &e.Current, &e.Rehearses, &e.QA, &e.OnScreen, &e.Helper, &e.Joining)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	} else if err != nil {
@@ -522,4 +526,36 @@ func (s *Store) Choice(ctx context.Context, poll int64, who []byte) (got Saved, 
 		got.Option = 0 // only says which accepted answer it matches
 	}
 	return got, err
+}
+
+// AddQuick adds a question asked on the spot, right after the one on screen,
+// and opens it at once. It works in rehearsals too, which are for trying this.
+func (s *Store) AddQuick(ctx context.Context, event int64, p Poll, at int, people int) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	if err := one(tx.ExecContext(ctx, `UPDATE events SET active_at = ?, people = max(people, ?) WHERE id = ? AND state = 'live' AND deleted_at = 0
+		AND NOT EXISTS (SELECT 1 FROM polls WHERE event_id = events.id AND phase = 'open')`, now.Unix(), people, event)); err != nil {
+		return 0, err
+	}
+	if err := addPoll(ctx, tx, event, p); err != nil {
+		return 0, err
+	}
+	var id int64
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM polls WHERE event_id = ? ORDER BY position DESC LIMIT 1", event).Scan(&id); err != nil {
+		return 0, err
+	}
+	if err := place(ctx, tx, event, id, at); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE polls SET phase = 'open', started_at = ? WHERE id = ?", now.UnixMilli(), id); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE events SET current_poll = ? WHERE id = ?", id, event); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }

@@ -72,10 +72,10 @@
       <div>
         <h1 dir="auto">{s.title}</h1>
         <p>{t('scan')}</p>
-        <p class="address" dir="ltr">{address}</p>
+        {#if s.closed}<p class="address">{t('joiningStoppedScreen')}</p>{:else}<p class="address" dir="ltr">{address}</p>{/if}
         <p class="soft"><strong>{s.people}</strong> {t('peopleIn')}</p>
       </div>
-      <img src="/host/events/{id}/qr.svg" alt={address} />
+      {#if !s.closed}{#key s.code}<img src="/host/events/{id}/qr.svg?{s.code}" alt={address} />{/key}{/if}
     </div>
   {:else if s.phase === 'reading'}
     <div class="over"><h1 dir="auto">{s.poll.question}</h1><p class="soon">{t('answersSoon')}</p></div>

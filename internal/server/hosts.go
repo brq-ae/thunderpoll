@@ -128,3 +128,55 @@ func newAccount(w http.ResponseWriter, r *http.Request) (username, password stri
 	}
 	return "", "", false
 }
+
+// resetLink makes a new-password link for a host. It works once.
+func (a *app) resetLink(w http.ResponseWriter, r *http.Request) (string, error) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	code := rand.Text()
+	if err := a.st.AddReset(r.Context(), hash(code), id, time.Now().Add(inviteLasts)); err != nil {
+		return "", err
+	}
+	return a.cfg.URL() + "/host#reset-" + code, nil
+}
+
+// resetting says at once whether a new-password link still works, and whose
+// it is.
+func (a *app) resetting(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	user, err := a.st.ResetUser(r.Context(), hash(r.FormValue("code")))
+	if errors.Is(err, store.ErrNotFound) {
+		refuse(w, http.StatusForbidden, "badReset")
+		return
+	} else if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, `{"username":`+quoted(user.Username)+`}`)
+}
+
+// reset uses a new-password link and signs the host in.
+func (a *app) reset(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	token := hash(r.FormValue("code"))
+	user, err := a.st.ResetUser(r.Context(), token)
+	if errors.Is(err, store.ErrNotFound) {
+		refuse(w, http.StatusForbidden, "badReset")
+		return
+	} else if err != nil {
+		fail(w, err)
+		return
+	}
+	password := r.FormValue("password")
+	if !account.GoodPassword(password, user.Username) {
+		refuse(w, http.StatusBadRequest, "badPassword")
+		return
+	}
+	if err := a.st.UseReset(r.Context(), token, user.ID, account.Hash(password)); errors.Is(err, store.ErrNotFound) {
+		refuse(w, http.StatusForbidden, "badReset")
+		return
+	} else if err != nil {
+		fail(w, err)
+		return
+	}
+	a.begin(w, r, user.ID)
+}

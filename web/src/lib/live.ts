@@ -41,6 +41,7 @@ export type State = {
   answered?: number;
   people?: number;
   code?: string;
+  closed?: boolean;
   stage?: 'draft' | 'live' | 'ended';
   lang?: 'en' | 'ar';
   endedAt?: number;

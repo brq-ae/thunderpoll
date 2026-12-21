@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -173,5 +174,57 @@ func TestHostsArePrivateAndCanBeRemoved(t *testing.T) {
 	}
 	if code, _, _ := phone.read("GET", "/p/"+got.State.Code+"/state", "", ""); code != 404 {
 		t.Errorf("her event is still there: %d", code)
+	}
+}
+
+func TestNewPasswordLink(t *testing.T) {
+	srv, _ := running(t)
+	admin, _ := signIn(t, srv.URL)
+	mona := newBrowser(srv.URL)
+	if code, body := mona.form(t, "/host/join", "code", inviteCode(t, admin.hosts(t, "invite").Link), "username", "Mona", "password", password); code != 204 {
+		t.Fatalf("joining = %d %s", code, body)
+	}
+	var l hostList
+	if _, body, _ := admin.read("GET", "/host/hosts", "", ""); json.Unmarshal([]byte(body), &l) != nil {
+		t.Fatalf("hosts = %s", body)
+	}
+	var id int64
+	for _, p := range l.People {
+		if p.Username == "Mona" {
+			id = p.ID
+		}
+	}
+	if code, _ := admin.post(t, fmt.Sprintf("/host/hosts/%d/reset", l.People[0].ID), ""); code != 404 {
+		t.Errorf("a link for the admin = %d", code)
+	}
+	l = admin.hosts(t, fmt.Sprintf("%d/reset", id))
+	_, reset, ok := strings.Cut(l.Link, "/host#reset-")
+	if !ok || len(reset) < 20 || len(l.Invites) != 0 {
+		t.Fatalf("after making a link = %+v", l)
+	}
+	other := newBrowser(srv.URL)
+	if code, body := other.form(t, "/host/resetting", "code", reset); code != 200 || body != `{"username":"Mona"}` {
+		t.Errorf("looking at the link = %d %s", code, body)
+	}
+	if code, body := other.form(t, "/host/join", "code", reset, "username", "Eve", "password", password); code != 403 || body != "badInvite" {
+		t.Errorf("using the link as an invitation = %d %s", code, body)
+	}
+	if code, body := other.form(t, "/host/reset", "code", reset, "password", "short"); code != 400 || body != "badPassword" {
+		t.Errorf("a short password = %d %s", code, body)
+	}
+	if code, body := other.form(t, "/host/reset", "code", reset, "password", "a whole new password"); code != 204 {
+		t.Fatalf("reset = %d %s", code, body)
+	}
+	if code, _, _ := other.read("GET", "/host/events", "", ""); code != 200 {
+		t.Errorf("not signed in after the reset: %d", code)
+	}
+	if code, _, _ := mona.read("GET", "/host/events", "", ""); code != 401 {
+		t.Errorf("Mona's other device is still signed in: %d", code)
+	}
+	if code, body := newBrowser(srv.URL).form(t, "/host/reset", "code", reset, "password", "yet another password"); code != 403 || body != "badReset" {
+		t.Errorf("using the link twice = %d %s", code, body)
+	}
+	if code, _ := newBrowser(srv.URL).form(t, "/host/enter", "username", "mona", "password", "a whole new password"); code != 204 {
+		t.Errorf("signing in with the new password = %d", code)
 	}
 }

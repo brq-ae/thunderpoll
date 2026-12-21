@@ -61,7 +61,7 @@ func (m *Manager) Get(ctx context.Context, id int64) (*Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Event{id: data.ID, code: data.Code, st: m.st, grace: m.Grace, reading: m.Reading, data: data, subs: map[*Sub]struct{}{}, streams: map[string]int{}, seen: map[string]time.Time{}}
+	e := &Event{id: data.ID, st: m.st, grace: m.Grace, reading: m.Reading, data: data, subs: map[*Sub]struct{}{}, streams: map[string]int{}, seen: map[string]time.Time{}}
 	if err := e.loadPlayers(ctx); err != nil {
 		return nil, err
 	}
@@ -219,12 +219,15 @@ func (m *Manager) tidy(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-func (m *Manager) ByCode(ctx context.Context, code string) (*Event, error) {
-	id, err := m.st.EventByCode(ctx, code)
+// ByCode finds an event by a join code. old says the code was replaced: it
+// still works for people already in.
+func (m *Manager) ByCode(ctx context.Context, code string) (e *Event, old bool, err error) {
+	id, old, err := m.st.CodeOf(ctx, code)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return m.Get(ctx, id)
+	e, err = m.Get(ctx, id)
+	return e, old, err
 }
 
 type view struct {
@@ -234,7 +237,6 @@ type view struct {
 
 type Event struct {
 	id      int64
-	code    string
 	st      *store.Store
 	grace   time.Duration
 	reading time.Duration
@@ -311,6 +313,7 @@ type State struct {
 	Answered *int   `json:"answered,omitempty"`
 	People   *int   `json:"people,omitempty"`
 	Code     string `json:"code,omitempty"`
+	Closed   bool   `json:"closed,omitempty"` // new people can't join
 	// Rehearsal marks every screen, so nobody takes it for the real event.
 	Rehearsal bool   `json:"rehearsal,omitempty"`
 	Board     []line `json:"board,omitempty"`
@@ -344,12 +347,45 @@ func (e *Event) letter(p *store.Poll, i int) string {
 	return letters[e.data.Lang][i]
 }
 
-func (e *Event) ID() int64    { return e.id }
-func (e *Event) Code() string { return e.code }
+func (e *Event) ID() int64 { return e.id }
+
+func (e *Event) Code() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.data.Code
+}
+
+// Joining says whether new people may join.
+func (e *Event) Joining() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.data.Joining
+}
+
+// SetJoining lets new people join, or stops them. People already in stay.
+func (e *Event) SetJoining(ctx context.Context, open bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.reload(ctx, e.st.SetJoining(ctx, e.id, open))
+}
+
+// NewCode gives the event a new join code. With clear, everyone has to join
+// again with it.
+func (e *Event) NewCode(ctx context.Context, clear bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.reload(ctx, e.st.NewCode(ctx, e.id, clear))
+}
 func (e *Event) Owner() int64 {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.data.Owner
+}
+
+func (e *Event) Title() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.data.Title
 }
 
 func (e *Event) Lang() string {
@@ -476,7 +512,8 @@ func (e *Event) publish(ctx context.Context) error {
 	screen := phone
 	screen.Questions = nil // the room sees only the one the host puts up
 	screen.Spotlight = e.spotlight()
-	screen.Answered, screen.People, screen.Code = &answered, &people, e.code
+	screen.Answered, screen.People, screen.Code = &answered, &people, e.data.Code
+	screen.Closed = e.data.State == store.Live && !e.data.Joining
 	host := screen
 	host.Questions = all.Questions
 	host.HelperOn = e.data.Helper

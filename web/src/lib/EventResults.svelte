@@ -31,6 +31,7 @@
   <p class="problem" role="alert">{t('noConnection')}</p>
   <button onclick={load}>{t('tryAgain')}</button>
 {:else if list}
+  <a class="download" href="/host/events/{id}/results.csv" download>{t('downloadResults')}</a>
   {#if winners?.length}
     <section aria-labelledby="winners">
       <h2 id="winners">{t('winners')}</h2>
@@ -73,6 +74,17 @@
   h2,
   p {
     margin: 0;
+  }
+  .download {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+    border-radius: 0.75rem;
+    background: var(--soft);
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
   }
   .asked {
     display: grid;

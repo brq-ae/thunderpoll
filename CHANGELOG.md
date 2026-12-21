@@ -2,6 +2,13 @@
 
 Every release is listed here, newest first.
 
+## v0.9.0 "Ready Room", 2026-12-21
+
+- Ask now: say a question aloud, tap yes or no, A to D, a scale or a word cloud, and it starts at once.
+- Download the results as a spreadsheet, in English or Arabic.
+- Stop new people joining, or give the event a new join code. People already in stay in, unless you clear the room.
+- A new password link for each host on the admin page, so nobody needs the server to get back in.
+
 ## v0.8.0 "Open Floor", 2026-12-21
 
 - Audience questions: people send questions from their phones and like the ones they want answered most. You choose "Open to everyone" or "Approve first".

@@ -3,7 +3,7 @@
   import Brand from './lib/Brand.svelte';
   import Credit from './lib/Credit.svelte';
 
-  let { missing = false }: { missing?: boolean } = $props();
+  let { missing = false, stopped = false }: { missing?: boolean; stopped?: boolean } = $props();
 </script>
 
 <div class="page">
@@ -15,8 +15,8 @@
     <h1>{t('joinTitle')}</h1>
     <form action="/" method="get">
       <label for="code">{t('joinCode')}</label>
-      <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="6" dir="ltr" required aria-describedby={missing ? 'missing' : undefined} />
-      {#if missing}<p class="problem" id="missing" role="alert">{t('missing')}</p>{/if}
+      <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="6" dir="ltr" required aria-describedby={missing || stopped ? 'missing' : undefined} />
+      {#if missing || stopped}<p class="problem" id="missing" role="alert">{t(stopped ? 'joiningStopped' : 'missing')}</p>{/if}
       <button class="main">{t('join')}</button>
     </form>
     <a href="/host">{t('runEvent')}</a>

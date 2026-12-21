@@ -33,8 +33,13 @@
     }
   }
 
+  let resetFor = $state('');
   async function invite() {
-    if (await call('invite')) link = list.link ?? '';
+    if (await call('invite')) ((link = list.link ?? ''), (resetFor = ''));
+  }
+
+  async function reset(p: { id: number; username: string }) {
+    if (await call(`${p.id}/reset`)) ((link = list.link ?? ''), (resetFor = p.username));
   }
 
   async function cancel(id: number) {
@@ -69,6 +74,7 @@
       <li>
         <div class="what"><strong dir="auto">{p.username}</strong><span class="quiet">{p.admin ? t('you') : `${t('joined')}: ${day(p.joined)}`}</span></div>
         {#if !p.admin}
+          <button onclick={() => reset(p)} aria-label="{t('resetLink')}: {p.username}">{t('resetLink')}</button>
           <button class="danger" onclick={() => remove(p.id)} aria-label="{t(sure === p.id ? 'removeSure' : 'removeHost')}: {p.username}">{t(sure === p.id ? 'removeSure' : 'removeHost')}</button>
           {#if sure === p.id}<p class="problem" role="alert">{t('removeHelp')}</p>{/if}
         {/if}
@@ -83,10 +89,10 @@
   </ul>
   {#if link}
     <div class="link">
-      <label for="invite">{t('sendThis')}</label>
+      <label for="invite">{resetFor ? `${t('resetFor')}: ${resetFor}` : t('sendThis')}</label>
       <input id="invite" value={link} readonly dir="ltr" onfocus={(e) => e.currentTarget.select()} aria-describedby="invite-help" />
       <button class="copy" onclick={copy}>{t('copyInvite')}</button>
-      <p class="quiet" id="invite-help">{t('inviteHelp')}</p>
+      <p class="quiet" id="invite-help">{t(resetFor ? 'resetLinkHelp' : 'inviteHelp')}</p>
     </div>
   {/if}
   <button class="invite" onclick={invite}>+ {t(link ? 'inviteAnother' : 'inviteHost')}</button>

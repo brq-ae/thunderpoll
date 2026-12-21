@@ -520,3 +520,74 @@ func TestAudienceQuestionsOverTheWeb(t *testing.T) {
 		t.Errorf("a cancelled helper acted: %d", code)
 	}
 }
+
+func TestDownloadingResults(t *testing.T) {
+	srv, _ := running(t)
+	host, do := signIn(t, srv.URL)
+	s := do(`{"do":"add","kind":"cloud","question":"=1+1"}`)
+	phone := newBrowser(srv.URL)
+	phone.read("GET", "/"+s.Code, "", "")
+	first, cloud := s.Polls[0], s.Polls[3]
+	option := do(fmt.Sprintf(`{"do":"start","poll":%d}`, first.ID)).Poll.Options[0].ID
+	phone.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"option":%d,"seq":1}`, first.ID, option))
+	do(fmt.Sprintf(`{"do":"show","poll":%d}`, first.ID))
+	do(fmt.Sprintf(`{"do":"start","poll":%d}`, cloud.ID))
+	phone.read("POST", "/p/"+s.Code+"/vote", "application/json", fmt.Sprintf(`{"poll":%d,"seq":2,"text":"@busy"}`, cloud.ID))
+	do(fmt.Sprintf(`{"do":"show","poll":%d}`, cloud.ID))
+	code, body, err := host.read("GET", "/host/events/1/results.csv", "", "")
+	if err != nil || code != 200 || !strings.HasPrefix(body, "\ufeffQuestion,Type,Answer,People,%") {
+		t.Fatalf("download = %d %v %q", code, err, body)
+	}
+	for _, want := range []string{"'=1+1,Word cloud,'@busy,1,100", "Should we move to a 4-day week?,Poll,"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in\n%s", want, body)
+		}
+	}
+	if code, _, _ := newBrowser(srv.URL).read("GET", "/host/events/1/results.csv", "", ""); code != 401 {
+		t.Errorf("someone signed out downloaded the results: %d", code)
+	}
+}
+
+func TestStoppingAndChangingTheJoinCode(t *testing.T) {
+	srv, _ := running(t)
+	_, do := signIn(t, srv.URL)
+	s := do("")
+	inside := newBrowser(srv.URL)
+	if code, _, _ := inside.read("GET", "/"+s.Code, "", ""); code != 200 {
+		t.Fatalf("joining = %d", code)
+	}
+	old := s.Code
+	s = do(`{"do":"joining","mode":"stop"}`)
+	if !s.Closed {
+		t.Error("the host isn't told joining stopped")
+	}
+	if code, body, _ := newBrowser(srv.URL).read("GET", "/"+old, "", ""); code != 403 || !strings.Contains(body, `"stopped":true`) {
+		t.Errorf("a newcomer while stopped = %d", code)
+	}
+	if code, _, _ := newBrowser(srv.URL).read("GET", "/p/"+old+"/state", "", ""); code != 403 {
+		t.Errorf("a newcomer's phone call while stopped = %d", code)
+	}
+	if code, _, _ := inside.read("GET", "/p/"+old+"/state", "", ""); code != 200 {
+		t.Errorf("someone already in while stopped = %d", code)
+	}
+	s = do(`{"do":"newCode"}`)
+	if s.Code == old || s.Closed {
+		t.Fatalf("new code = %s, closed = %t", s.Code, s.Closed)
+	}
+	if code, _, _ := inside.read("GET", "/p/"+old+"/state", "", ""); code != 200 {
+		t.Errorf("the old code for someone already in = %d", code)
+	}
+	if code, _, _ := newBrowser(srv.URL).read("GET", "/"+old, "", ""); code != 403 {
+		t.Errorf("the old code for a newcomer = %d", code)
+	}
+	if code, _, _ := newBrowser(srv.URL).read("GET", "/"+s.Code, "", ""); code != 200 {
+		t.Errorf("the new code for a newcomer = %d", code)
+	}
+	s = do(`{"do":"newCode","mode":"clear"}`)
+	if code, _, _ := inside.read("GET", "/p/"+old+"/state", "", ""); code != 404 {
+		t.Errorf("an old code after clearing the room = %d", code)
+	}
+	if code, _, _ := inside.read("GET", "/"+s.Code, "", ""); code != 200 {
+		t.Errorf("joining again with the newest code = %d", code)
+	}
+}

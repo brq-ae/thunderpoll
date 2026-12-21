@@ -69,7 +69,11 @@ func joinCode(s string) bool {
 
 func (a *app) phonePage(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
-	e, err := a.live.ByCode(r.Context(), code)
+	e, old, err := a.live.ByCode(r.Context(), code)
+	if err == nil && !a.mayJoin(r, e, old) {
+		a.serve(w, r, http.StatusForbidden, "home", a.language(r), "", `{"stopped":true}`)
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		a.serve(w, r, http.StatusNotFound, "home", a.language(r), "", fmt.Sprintf(`{"missing":%t}`, joinCode(code)))
 		return

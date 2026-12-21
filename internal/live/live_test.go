@@ -174,7 +174,7 @@ func TestRestartInTheMiddleOfAQuestion(t *testing.T) {
 	ctx, p := context.Background(), e.data.Polls[0].ID
 	must(t, e.Start(ctx, p))
 	vote(t, e, 1, 1)
-	again, err := NewManager(st).ByCode(ctx, e.Code())
+	again, _, err := NewManager(st).ByCode(ctx, e.Code())
 	must(t, err)
 	if s := state(t, again, Host); s.Phase != "open" || *s.Answered != 1 {
 		t.Fatalf("after a restart: %+v", s)

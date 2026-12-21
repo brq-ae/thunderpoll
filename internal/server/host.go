@@ -146,6 +146,12 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 			return
 		}
 		err = e.Accept(ctx, o.Poll, text)
+	case "quick":
+		err = e.Quick(ctx, o.Kind)
+	case "joining":
+		err = e.SetJoining(ctx, o.Mode == "open")
+	case "newCode":
+		err = e.NewCode(ctx, o.Mode == "clear")
 	case "qa":
 		err = e.SetQA(ctx, o.Mode)
 	case "approve", "hideQuestion", "show", "unshow":
