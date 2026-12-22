@@ -8,8 +8,8 @@ test.afterEach(async ({ browser }) => {
 });
 
 const words = {
-  'en-GB': { start: /^Start:/, show: 'Show results', undo: 'Undo start', hide: 'Hide results', again: 'Show results again', in: "You're in", choose: 'Choose one answer.', saved: 'Saved', first: 'Should we move to a 4-day week?', option: 'Yes, as a trial first', other: 'No, keep five days', mine: 'Your answer', finished: 'Voting has finished.', letter: 'B' },
-  'ar-AE': { start: /^بدء:/, show: 'عرض النتائج', undo: 'تراجع عن البدء', hide: 'إخفاء النتائج', again: 'عرض النتائج مرة أخرى', in: 'تم الانضمام', choose: 'يرجى اختيار إجابة واحدة.', saved: 'تم الحفظ', first: 'هل ننتقل إلى أسبوع عمل من أربعة أيام؟', option: 'نعم، كتجربة أولاً', other: 'لا، نبقى على خمسة أيام', mine: 'إجابتك', finished: 'انتهى التصويت.', letter: 'ب' },
+  'en-GB': { start: /^Start question/, show: 'Show results', undo: 'Undo start', hide: 'Hide results', again: 'Show results again', in: "You're in", choose: 'Choose one answer.', saved: 'Saved', first: 'Should we move to a 4-day week?', option: 'Yes, as a trial first', other: 'No, keep five days', mine: 'Your answer', finished: 'Voting has finished.', letter: 'B' },
+  'ar-AE': { start: /^بدء السؤال/, show: 'عرض النتائج', undo: 'تراجع عن البدء', hide: 'إخفاء النتائج', again: 'عرض النتائج مرة أخرى', in: 'تم الانضمام', choose: 'يرجى اختيار إجابة واحدة.', saved: 'تم الحفظ', first: 'هل ننتقل إلى أسبوع عمل من أربعة أيام؟', option: 'نعم، كتجربة أولاً', other: 'لا، نبقى على خمسة أيام', mine: 'إجابتك', finished: 'انتهى التصويت.', letter: 'ب' },
 } as const;
 type Locale = keyof typeof words;
 
@@ -245,7 +245,7 @@ test('words typed just before starting are the ones people see', async ({ browse
   const { w, host, join } = await event(browser, 'en-GB');
   const phone = await join();
   await host.locator('ol > li').first().getByRole('button', { name: /^Edit/ }).click();
-  await host.getByLabel('Question 1').fill('Fresh words?');
+  await host.getByLabel('Question 1', { exact: true }).fill('Fresh words?');
   await press(host, w.start);
   await expect(phone.getByRole('heading', { name: 'Fresh words?' })).toBeVisible();
 });

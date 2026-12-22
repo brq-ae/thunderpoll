@@ -4,7 +4,11 @@
   import QuestionCard from './QuestionCard.svelte';
   import { toast } from './toast.svelte';
 
-  let { polls, act }: { polls: Listed[]; act: Act } = $props();
+  type Props = { polls: Listed[]; act: Act; live?: boolean; running?: boolean; current?: number; next?: number; start?: (poll: number) => void };
+  let { polls, act, live = false, running = false, current, next, start }: Props = $props();
+  // During an event the add buttons wait behind one button, to keep the page short.
+  let adding = $state(false);
+  const showAdds = $derived(!live || adding);
   let open = $state(0);
   let busy = $state(false);
 
@@ -71,15 +75,17 @@
     <ol>
       {#each polls as p, i (p.id)}
         {#if p.phase === 'ready'}
-          <QuestionCard {p} {act} number={i + 1} first={i === firstReady} last={i === polls.length - 1} open={open === p.id} toggle={() => (open = open === p.id ? 0 : p.id)} move={(by) => move(p, i + by)} remove={() => remove(p, i)} />
+          <QuestionCard {p} {act} number={i + 1} first={i === firstReady} last={i === polls.length - 1} open={open === p.id} toggle={() => (open = open === p.id ? 0 : p.id)} move={(by) => move(p, i + by)} remove={() => remove(p, i)} {running} up={p.id === next} start={live && !running && start && p.complete && p.id !== next ? () => start(p.id) : undefined} />
         {:else}
-          <li><strong><span class="quiet">{i + 1}.</span> <span dir="auto">{label(p)}</span></strong> <span class="quiet small">{p.phase === 'open' ? t('openNow') : t('asked')}</span></li>
+          <li class={{ onair: p.id === current }}><strong><span class="quiet">{i + 1}.</span> <span dir="auto">{label(p)}</span></strong> {#if p.id === current}<span class="tag">{t('now')}</span>{:else}<span class="quiet small">{p.phase === 'open' ? t('openNow') : t('asked')}</span>{/if}</li>
         {/if}
       {/each}
     </ol>
   {:else}
     <p class="quiet">{t('noQuestions')}</p>
   {/if}
+  {#if live}<button class="add-menu" aria-expanded={adding} onclick={() => (adding = !adding)}>{t('addMenu')}</button>{/if}
+  {#if showAdds}
   <div class="adds">
     <button onclick={() => add()}>+ {t('addQuestion')}</button>
     <button onclick={() => add({ kind: 'scale', points: 5 })}>+ {t('addScale')}</button>
@@ -95,7 +101,8 @@
     {/if}
   </div>
   {#if hasQuiz}<p class="quiet">{t('quizHelp')}</p>{/if}
-  {#if timed.length}
+  {/if}
+  {#if timed.length && showAdds}
     <button class="timers" aria-expanded={timing} onclick={startTiming}>{t('setTimers')}</button>
     {#if timing}
       <div class="timing" role="group" aria-labelledby="timers-title">
@@ -203,6 +210,26 @@
   .apply {
     background: var(--acc);
     color: var(--on);
+  }
+  .onair {
+    box-shadow: inset 4px 0 0 var(--acc);
+  }
+  :global([dir='rtl']) .onair {
+    box-shadow: inset -4px 0 0 var(--acc);
+  }
+  .tag {
+    display: inline-block;
+    margin-inline-start: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    background: var(--acc);
+    color: var(--on);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .add-menu {
+    justify-self: start;
+    min-width: 8rem;
   }
   .small {
     display: block;

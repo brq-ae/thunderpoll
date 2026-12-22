@@ -6,8 +6,8 @@ test.afterEach(async ({ browser }) => {
 });
 
 const words = {
-  'en-GB': { open: 'Open the event', askNow: 'Ask now', yesNo: 'Yes or no', yes: 'Yes', show: 'Show results', joining: 'Joining: stop or change the code', stop: 'Stop new people joining', stopped: 'This event isn’t taking new people right now. Ask the host.', newCode: 'New join code', end: 'End the event', sure: 'Press again to end it for everyone', download: 'Download the results (spreadsheet)', reset: 'Choose a new password', badReset: 'This link no longer works. Ask for a new one.' },
-  'ar-AE': { open: 'افتتاح الفعالية', askNow: 'سؤال الآن', yesNo: 'نعم أو لا', yes: 'نعم', show: 'عرض النتائج', joining: 'الانضمام: إيقافه أو تغيير الرمز', stop: 'إيقاف انضمام أشخاص جدد', stopped: 'لا تقبل هذه الفعالية أشخاصًا جددًا الآن. اسأل المضيف.', newCode: 'رمز انضمام جديد', end: 'إنهاء الفعالية', sure: 'اضغط مرة أخرى لإنهائها للجميع', download: 'تنزيل النتائج (جدول بيانات)', reset: 'اختيار كلمة مرور جديدة', badReset: 'لم يعد هذا الرابط صالحًا. اطلب رابطًا جديدًا.' },
+  'en-GB': { open: 'Open the event', askNow: 'Ask a quick question', yesNo: 'Yes or no', yes: 'Yes', show: 'Show results', joining: 'Joining: stop or change the code', stop: 'Stop new people joining', stopped: 'This event isn’t taking new people right now. Ask the host.', newCode: 'New join code', end: 'End the event', sure: 'Press again to end it for everyone', download: 'Download the results (spreadsheet)', reset: 'Choose a new password', badReset: 'This link no longer works. Ask for a new one.' },
+  'ar-AE': { open: 'افتتاح الفعالية', askNow: 'طرح سؤال سريع', yesNo: 'نعم أو لا', yes: 'نعم', show: 'عرض النتائج', joining: 'الانضمام: إيقافه أو تغيير الرمز', stop: 'إيقاف انضمام أشخاص جدد', stopped: 'لا تقبل هذه الفعالية أشخاصًا جددًا الآن. اسأل المضيف.', newCode: 'رمز انضمام جديد', end: 'إنهاء الفعالية', sure: 'اضغط مرة أخرى لإنهائها للجميع', download: 'تنزيل النتائج (جدول بيانات)', reset: 'اختيار كلمة مرور جديدة', badReset: 'لم يعد هذا الرابط صالحًا. اطلب رابطًا جديدًا.' },
 } as const;
 
 for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as const) {
@@ -85,7 +85,7 @@ test('another device takes over from a failed laptop', async ({ browser }) => {
   await press(before, 'Open the event');
   // A press during the update that follows opening can land on the old button.
   const start = (page: Page) => expect(async () => {
-    await page.getByRole('button', { name: /^Start:/ }).click({ timeout: 500 });
+    await page.getByRole('button', { name: /^Start question/ }).click({ timeout: 500 });
     await expect(page.getByRole('button', { name: 'Show results', exact: true })).toBeVisible({ timeout: 1000 });
   }).toPass();
   await start(before);

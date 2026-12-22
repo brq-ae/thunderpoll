@@ -188,6 +188,27 @@
     if (sure) press({ do: 'end' });
     else sure = true;
   }
+
+  // Up next: the question the main button starts, and where it is in the list.
+  const at = $derived(next ? polls.indexOf(next) + 1 : 0);
+  const nextName = $derived(next ? next.question || t(next.kind === 'podium' ? 'podium' : 'leaderboard') : '');
+  const done = $derived(!next && !busy && polls.length > 0 && polls.every((p) => p.phase !== 'ready'));
+
+  // One main button that changes its job, so focus never leaves it.
+  type Main = { label: string; name?: string; run: () => void; off?: boolean };
+  const main = $derived.by((): Main | undefined => {
+    const poll = s.poll;
+    if (s.phase === 'reading' && poll) return { label: t('showAnswersNow'), run: () => press({ do: 'go', poll: poll.id }) };
+    if (s.phase === 'open' && poll)
+      return { label: t(warned ? 'showAnyway' : quiz ? 'showAnswer' : poll.kind === 'cloud' ? 'showWords' : poll.kind === 'text' ? 'showAnswers' : 'showResults'), run: show };
+    if (s.phase === 'closing') return { label: t('collecting'), run: () => {}, off: true };
+    if (next && scores) return { label: t(next.kind === 'podium' ? 'showPodium' : 'showBoard'), run: () => press({ do: 'start', poll: next.id }) };
+    if (next) return { label: `${t('startQuestion')} ${at}`, name: `${t('startQuestion')} ${at}: ${nextName}`, run: () => press({ do: 'start', poll: next.id }) };
+    if (done && !s.rehearsal) return { label: sure ? t('endConfirm') : t('endEvent'), run: end };
+  });
+
+  // Said once by screen readers when what is on the big screen changes.
+  const onAir = $derived(s.poll ? `${t('now')}: ${s.poll.question || t(s.poll.kind === 'podium' ? 'podium' : 'leaderboard')}${s.phase === 'reading' ? `. ${t('readingNow')}` : ''}` : t('waitingRoom'));
 </script>
 
 <svelte:head><title>{s.title}</title></svelte:head>
@@ -232,9 +253,6 @@
         </fieldset>
         <SaveStatus save={naming} refused="badTitle" />
       </div>
-      <Questions {polls} {act} />
-      <button class="ai-open" aria-expanded={aiOpen} onclick={() => (aiOpen = !aiOpen)}>{t('aiAddOpen')}</button>
-      {#if aiOpen}<AiPanel event={id} done={() => (aiOpen = false)} />{/if}
       <section class="ready">
         <button class="main" onclick={() => press({ do: 'open' })}>{t('openEvent')}</button>
         <p class="quiet">{t('openHelp')}</p>
@@ -246,78 +264,99 @@
           <p class="quiet">{t('rehearseHelp')}</p>
         {/if}
       </section>
+      <Questions {polls} {act} />
+      <button class="ai-open" aria-expanded={aiOpen} onclick={() => (aiOpen = !aiOpen)}>{t('aiAddOpen')}</button>
+      {#if aiOpen}<AiPanel event={id} done={() => (aiOpen = false)} />{/if}
       {@render join()}
     {:else if s.stage === 'live'}
-      {#if s.rehearsal}
-        <section class="rehearsal" aria-label={t('rehearsal')}>
-          <p class="mark">{t('rehearsal')}</p>
-          <p>{t('rehearsalHelp')}</p>
-          <button onclick={() => press({ do: 'end' })}>{t('finishRehearsal')}</button>
-        </section>
-      {/if}
-      <h1 dir="auto">{s.title}</h1>
-      <section class="now" aria-label={t('now')}>
-        <p class="quiet">{t('now')}</p>
-        <h2 dir="auto">{s.poll ? s.poll.question || t(s.poll.kind === 'podium' ? 'podium' : 'leaderboard') : t('waitingRoom')}</h2>
-        <p>{t('people')}: <strong>{s.people}</strong>{#if s.poll && s.poll.kind !== 'board' && s.poll.kind !== 'podium'}{' · '}{t('answered')}: <strong>{s.answered}</strong>{/if}</p>
-        {#if s.phase === 'reading'}<p>{t('readingNow')}</p>{/if}
-        {#if quiz && s.phase === 'open'}
-          <TimeBar {left} of={limit} />
-          <div class="more" role="group" aria-label={t('moreTime')}>
-            {#each [15, 30] as n}<button onclick={() => more(n)} aria-label="{t('moreTime')}: +{n} {t('secondsShort')}">+{n} {t('secondsShort')}</button>{/each}
+      <div class="live">
+        <div class="controls">
+          {#if s.rehearsal}
+            <section class="rehearsal" aria-label={t('rehearsal')}>
+              <p class="mark">{t('rehearsal')}</p>
+              <p>{t('rehearsalHelp')}</p>
+              <button onclick={() => press({ do: 'end' })}>{t('finishRehearsal')}</button>
+            </section>
+          {/if}
+          <h1 dir="auto">{s.title}</h1>
+          <p class="sr" aria-live="polite">{onAir}</p>
+          <section class="now" aria-labelledby="now-title">
+            <p class="quiet" id="now-title">{t('now')}</p>
+            <h2 dir="auto">{s.poll ? s.poll.question || t(s.poll.kind === 'podium' ? 'podium' : 'leaderboard') : t('waitingRoom')}</h2>
+            <p>{t('people')}: <strong>{s.people}</strong>{#if s.poll && s.poll.kind !== 'board' && s.poll.kind !== 'podium'}{' · '}{t('answered')}: <strong>{s.answered}</strong>{/if}</p>
+            {#if s.phase === 'reading'}<p>{t('readingNow')}</p>{/if}
+            {#if quiz && s.phase === 'open'}
+              <TimeBar {left} of={limit} />
+              <div class="more" role="group" aria-label={t('moreTime')}>
+                {#each [15, 30] as n}<button onclick={() => more(n)} aria-label="{t('moreTime')}: +{n} {t('secondsShort')}">+{n} {t('secondsShort')}</button>{/each}
+              </div>
+            {/if}
+            {#if s.poll?.cancelled}<p>{t('notCounted')}</p>{:else if s.poll?.right !== undefined}<p>{t('gotRight')}: <strong>{s.poll.right}</strong></p>{/if}
+          </section>
+
+          {#if !busy && scores && s.top}
+            <section class="top" aria-labelledby="top">
+              <h2 id="top">{t('checkNames')}</h2>
+              <ol>
+                {#each s.top as p (p.id)}
+                  <li value={p.place}><span><bdi>{p.name}</bdi> · {p.score}</span><button onclick={() => act({ do: 'replace', player: p.id })} aria-label="{t('replaceName')}: {p.name}">{t('replaceName')}</button></li>
+                {/each}
+              </ol>
+            </section>
+          {/if}
+
+          {#if next && !busy}
+            <section class="next" aria-labelledby="next-title">
+              <p class="quiet" id="next-title">{t('upNext')} · {at} {t('ofTotal')} {polls.length}</p>
+              <h2 dir="auto">{nextName}</h2>
+            </section>
+          {:else if done}
+            <p>{t('allDone')}</p>
+          {:else if !next && !busy}
+            <p>{t('lastQuestion')}</p>
+          {/if}
+
+          <p class="early" role="alert">{warned ? t('tooEarly') : ''}</p>
+          {#if main}
+            <div class="act">
+              <button class="main" onclick={main.run} aria-disabled={main.off ? 'true' : undefined} aria-label={main.name}>{main.label}</button>
+            </div>
+          {/if}
+
+          <div class="small">
+            {#if !busy && quiz && s.poll && !s.poll.cancelled && !s.poll.final}
+              {#key s.poll.id}<FixAnswer poll={s.poll} given={s.given} {act} />{/key}
+            {:else if !busy && (s.poll?.kind === 'board' || s.poll?.kind === 'podium')}
+              <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('takeOff')}</button>
+            {:else if !busy && s.poll && s.phase === 'shown'}
+              <button onclick={() => press({ do: 'hide', poll: s.poll?.id })}>{t('hideResults')}</button>
+            {:else if !busy && s.poll && s.phase === 'hidden'}
+              <button onclick={() => press({ do: 'show', poll: s.poll?.id })}>{t('showAgain')}</button>
+            {/if}
+            {#if !busy}<QuickAsk {act} />{/if}
+            {#if (s.phase === 'reading' || s.phase === 'open') && s.poll}
+              <button class="undo" onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
+            {/if}
           </div>
-        {/if}
-        {#if s.poll?.cancelled}<p>{t('notCounted')}</p>{:else if s.poll?.right !== undefined}<p>{t('gotRight')}: <strong>{s.poll.right}</strong></p>{/if}
-      </section>
+        </div>
 
-      {#if !busy && scores && s.top}
-        <section class="top" aria-labelledby="top">
-          <h2 id="top">{t('checkNames')}</h2>
-          <ol>
-            {#each s.top as p (p.id)}
-              <li value={p.place}><span><bdi>{p.name}</bdi> · {p.score}</span><button onclick={() => act({ do: 'replace', player: p.id })} aria-label="{t('replaceName')}: {p.name}">{t('replaceName')}</button></li>
-            {/each}
-          </ol>
-        </section>
-      {/if}
-
-      {#if s.phase === 'reading' && s.poll}
-        <button class="main" onclick={() => press({ do: 'go', poll: s.poll?.id })}>{t('showAnswersNow')}</button>
-        <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
-      {:else if s.phase === 'open' && s.poll}
-        <p class="early" role="alert">{warned ? t('tooEarly') : ''}</p>
-        <button class="main" onclick={show}>{t(warned ? 'showAnyway' : quiz ? 'showAnswer' : s.poll.kind === 'cloud' ? 'showWords' : s.poll.kind === 'text' ? 'showAnswers' : 'showResults')}</button>
-        <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('undoStart')}</button>
-      {:else if s.phase === 'closing'}
-        <button class="main" aria-disabled="true">{t('collecting')}</button>
-      {:else}
-        {#if next}
-          <button class="main" onclick={() => press({ do: 'start', poll: next.id })}>{#if scores}{t(next.kind === 'podium' ? 'showPodium' : 'showBoard')}{:else}{t('start')}: <span dir="auto">{next.question}</span>{/if}</button>
-        {:else}
-          <p>{t('lastQuestion')}</p>
-        {/if}
-        <QuickAsk {act} />
-        {#if quiz && s.poll}
-          {#if !s.poll.cancelled && !s.poll.final}{#key s.poll.id}<FixAnswer poll={s.poll} given={s.given} {act} />{/key}{/if}
-        {:else if s.poll?.kind === 'board' || s.poll?.kind === 'podium'}
-          <button onclick={() => press({ do: 'undo', poll: s.poll?.id })}>{t('takeOff')}</button>
-        {:else if s.poll && s.phase === 'shown'}
-          <button onclick={() => press({ do: 'hide', poll: s.poll?.id })}>{t('hideResults')}</button>
-        {:else if s.poll && s.phase === 'hidden'}
-          <button onclick={() => press({ do: 'show', poll: s.poll?.id })}>{t('showAgain')}</button>
-        {/if}
-      {/if}
-
-      {#if s.poll?.kind === 'cloud' || s.poll?.kind === 'text'}<WordReview poll={s.poll.id} words={s.words ?? []} {act} text={s.poll.kind === 'text'} />{/if}
-      <QuestionsHost {s} {act} {site} />
-      {@render join()}
-      {#if !s.rehearsal}
-        <Questions {polls} {act} />
-        <section class="ready">
-          <button onclick={end}>{sure ? t('endConfirm') : t('endEvent')}</button>
-          <p class="quiet">{t('endHelp')}</p>
-        </section>
-      {/if}
+        <div class="rest">
+          {#if s.poll?.kind === 'cloud' || s.poll?.kind === 'text'}<WordReview poll={s.poll.id} words={s.words ?? []} {act} text={s.poll.kind === 'text'} />{/if}
+          {@render join()}
+          <QuestionsHost {s} {act} {site} />
+          {#if !s.rehearsal}
+            <Questions {polls} {act} live running={busy} current={s.poll?.id} next={next?.id} start={(poll) => press({ do: 'start', poll })} />
+            {#if !done}
+              <section class="ready">
+                <button onclick={end}>{sure ? t('endConfirm') : t('endEvent')}</button>
+                <p class="quiet">{t('endHelp')}</p>
+              </section>
+            {:else}
+              <p class="quiet">{t('endHelp')}</p>
+            {/if}
+          {/if}
+        </div>
+      </div>
     {:else if !s.rehearsal}
       <h1 dir="auto">{s.title}</h1>
       <p>{t('endedNow')}</p>
@@ -334,6 +373,9 @@
 <Toast />
 
 <style>
+  .page:has(.live) {
+    max-width: 76rem;
+  }
   .page {
     max-width: 40rem;
     margin: 0 auto;
@@ -396,6 +438,103 @@
     height: 1.375rem;
     margin: 0;
     accent-color: var(--acc);
+  }
+  .live,
+  .controls,
+  .rest {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
+    min-width: 0;
+  }
+  .live {
+    gap: 1.5rem;
+  }
+  .controls,
+  .rest {
+    max-width: 40rem;
+    width: 100%;
+    margin-inline: auto;
+  }
+  .next {
+    padding: 1rem;
+    border-radius: 1rem;
+    box-shadow: inset 0 0 0 2px var(--acc);
+  }
+  .small {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: start;
+  }
+  .small > :global(*) {
+    flex: 1 1 12rem;
+  }
+  .small .undo {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    margin-block-start: 0.75rem;
+    background: transparent;
+    color: var(--dim);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* A laptop: controls on one side stay put, everything else scrolls beside them. */
+  @media (min-width: 64rem) {
+    .live {
+      grid-template-columns: minmax(22rem, 28rem) minmax(0, 1fr);
+      align-items: start;
+    }
+    .controls {
+      position: sticky;
+      top: 1rem;
+      max-height: calc(100vh - 2rem);
+      overflow-y: auto;
+      padding-inline-end: 0.25rem;
+    }
+    .controls,
+    .rest {
+      max-width: none;
+    }
+  }
+  /* A phone: the main button stays under the thumb. Not when the text is large
+     or a keyboard is open, where it would cover what is being typed. */
+  @media (max-width: 63.99rem) and (min-height: 33rem) {
+    .page:has(.act) {
+      padding-block-end: 6.5rem;
+    }
+    .act {
+      position: fixed;
+      inset-inline: 0;
+      bottom: 0;
+      z-index: 5;
+      padding: 0.75rem 1.25rem calc(0.75rem + env(safe-area-inset-bottom));
+      background: var(--bg);
+      box-shadow: 0 -1px 0 var(--hair);
+    }
+    .act .main {
+      display: block;
+      width: 100%;
+      max-width: 37.5rem;
+      margin-inline: auto;
+    }
+    .page:has(input:focus, textarea:focus, select:focus) .act {
+      position: static;
+      padding: 0;
+      box-shadow: none;
+    }
+    :global(html:has(.act)) {
+      scroll-padding-block-end: 7rem;
+    }
   }
   .back {
     display: inline-flex;

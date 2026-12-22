@@ -24,6 +24,7 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     const { id } = await (await desk.request.post('/host/events', { data: { do: 'sample' }, headers: { 'Accept-Language': locale } })).json();
     await host.goto(`/host/events/${id}`);
     await press(host, w.open);
+    await host.getByRole('button', { name: new RegExp(`^${w.panel}`) }).click();
     await press(host, w.approveFirst);
     await healthy(host, shot('host-closed'));
 

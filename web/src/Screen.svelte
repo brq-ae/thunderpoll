@@ -20,7 +20,9 @@
   let middle = $state<HTMLElement>();
   const quiz = $derived(s.poll?.kind === 'quiz' || s.poll?.kind === 'typed');
   const board = $derived(s.poll?.kind === 'board' || s.poll?.kind === 'podium');
-  const clock = new Clock(() => quiz && s.phase === 'open');
+  const clock = new Clock(() => quiz && (s.phase === 'open' || s.phase === 'reading'));
+  // While people read, the answers count down in the place they will appear.
+  const soon = $derived(Math.max(1, Math.ceil(((s.poll?.startsAt ?? 0) - clock.now) / 1000)));
   const limit = $derived((s.poll?.seconds ?? 0) * 1000);
   const left = $derived((s.poll?.startsAt ?? 0) + limit - clock.now);
   const address = $derived(`${site.replace(/^https?:\/\//, '')}/${s.code}`);
@@ -78,13 +80,13 @@
       </div>
       {#if !s.closed}{#key s.code}<img src="/host/events/{id}/qr.svg?{s.code}" alt={address} />{/key}{/if}
     </div>
-  {:else if s.phase === 'reading'}
-    <div class="over"><h1 dir="auto">{s.poll.question}</h1><p class="soon">{t('answersSoon')}</p></div>
   {:else}
     <h1 dir="auto" class={{ long: s.poll.question.length > 80 }}>{s.poll.question || t(s.poll.kind === 'podium' ? 'podium' : 'leaderboard')}</h1>
     {#if quiz && s.phase === 'open'}<div class="time"><TimeBar {left} of={limit} /></div>{/if}
     <div class="middle" bind:this={middle}>
-      {#if board}
+      {#if s.phase === 'reading'}
+        <p class="answer countdown" aria-live="off">{t('answersIn')} <strong>{soon}</strong></p>
+      {:else if board}
         <div class="results"><Board board={s.board ?? []} podium={s.poll.kind === 'podium'} /></div>
       {:else if s.poll.cancelled}
         <p class="answer">{t('notCounted')}</p>
@@ -120,7 +122,7 @@
           {/each}
         </ul>
       {/if}
-      {#if s.phase !== 'shown'}
+      {#if s.phase !== 'shown' && s.phase !== 'reading'}
         <p class="count"><strong>{s.answered}</strong>{t('answered')}</p>
       {/if}
     </div>
@@ -215,9 +217,31 @@
   .who {
     color: var(--sun);
   }
-  .soon {
-    margin-block-start: 1rem;
+  .countdown {
     color: var(--dim);
+  }
+  .countdown strong {
+    display: inline-block;
+    min-width: 1.2em;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The answers arrive where the countdown was, without moving the question. */
+  .middle > ul,
+  .middle > .results {
+    animation: arrive 0.45s ease-out;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(0.4em);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .middle > ul,
+    .middle > .results {
+      animation: none;
+    }
   }
   .time {
     flex: none;

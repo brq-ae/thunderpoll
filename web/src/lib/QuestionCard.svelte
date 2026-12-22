@@ -5,8 +5,19 @@
   import type { Act, Listed } from './live';
   import SaveStatus from './SaveStatus.svelte';
 
-  type Props = { p: Listed; number: number; first: boolean; last: boolean; act: Act; open: boolean; toggle: () => void; move: (by: number) => void; remove: () => void };
-  let { p, number, first, last, act, open, toggle, move, remove }: Props = $props();
+  type Props = { p: Listed; number: number; first: boolean; last: boolean; act: Act; open: boolean; toggle: () => void; move: (by: number) => void; remove: () => void; running?: boolean; up?: boolean; start?: () => void };
+  let { p, number, first, last, act, open, toggle, move, remove, running = false, up = false, start }: Props = $props();
+  // Starting out of turn asks once, so a slip never starts the wrong question.
+  let sure = $state(false);
+  function go() {
+    if (!sure) {
+      sure = true;
+      setTimeout(() => (sure = false), 5000);
+      return;
+    }
+    sure = false;
+    start?.();
+  }
 
   const MOST = 6;
   // Always one empty line at the end, so there is never an "add" button to find.
@@ -70,7 +81,7 @@
   });
 </script>
 
-<li>
+<li class={{ up }}>
   {#if open && !board}
     <div class="form" onfocusout={save.flush}>
       <label for="q{p.id}">{t('question')} {number}</label>
@@ -114,7 +125,7 @@
     </div>
   {:else}
     <div class="what">
-      <strong><span class="quiet">{number}.</span> <span dir="auto">{name}</span></strong>
+      <strong><span class="quiet">{number}.</span> <span dir="auto">{name}</span>{#if up}<span class="tag">{t('upNext')}</span>{/if}</strong>
       {#if !p.complete}
         <span class="problem">{t(p.kind === 'quiz' ? 'unfinishedQuiz' : p.kind === 'typed' ? 'unfinishedTyped' : own ? 'needsQuestion' : 'unfinished')}</span>
       {:else if p.kind === 'scale'}
@@ -130,13 +141,16 @@
       {#if p.live}<span class="quiet">{t('liveResults')}</span>{/if}
     </div>
     <div class="do">
+      {#if start}<button class={['start', { sure }]} onclick={go} aria-label="{t(sure ? 'startSure' : 'startThis')}: {name}">{t(sure ? 'startSure' : 'startThis')}</button>{/if}
       {#if !board}<button onclick={toggle} aria-label="{t('edit')}: {name}">{t('edit')}</button>{/if}
       {#if p.kind === 'quiz' || p.kind === 'typed'}
         <label class="tick"><input type="checkbox" checked={!!p.strict} onchange={(e) => act({ do: 'timers', polls: [p.id], strictSet: e.currentTarget.checked })} aria-label="{t('strictTick')}: {name}" /> <span aria-hidden="true">{t('strictTick')}</span></label>
       {/if}
+      {#if !running}
       <button onclick={() => move(-1)} aria-disabled={first ? 'true' : undefined} aria-label="{t('moveUp')}: {name}">↑</button>
       <button onclick={() => move(1)} aria-disabled={last ? 'true' : undefined} aria-label="{t('moveDown')}: {name}">↓</button>
       <button class="danger" onclick={remove} aria-label="{t('remove')}: {name}">{t('remove')}</button>
+      {/if}
     </div>
   {/if}
 </li>
@@ -165,6 +179,29 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     margin-block-start: 0.625rem;
+  }
+  .up {
+    box-shadow: inset 4px 0 0 var(--acc);
+  }
+  :global([dir='rtl']) .up {
+    box-shadow: inset -4px 0 0 var(--acc);
+  }
+  .tag {
+    display: inline-block;
+    margin-inline-start: 0.5rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    background: var(--acc);
+    color: var(--on);
+    font-size: 0.8125rem;
+    vertical-align: middle;
+  }
+  .start {
+    background: var(--acc);
+    color: var(--on);
+  }
+  .start.sure {
+    box-shadow: 0 0 0 3px var(--sun);
   }
   .tick {
     display: inline-flex;

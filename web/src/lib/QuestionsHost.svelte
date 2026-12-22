@@ -7,6 +7,11 @@
   let { s, act, site }: { s: State; act: Act; site: string } = $props();
   let copied = $state(false);
   const link = $derived(s.helper ? `${site}/help/${s.helper}` : '');
+  // Folded to one line until the host opens it, so the controls stay near.
+  let open = $state(false);
+  const waiting = $derived((s.questions ?? []).filter((q) => q.state === 'waiting').length);
+  const shown = $derived((s.questions ?? []).filter((q) => q.state === 'live').length);
+  const summary = $derived(!s.qa ? t('qaOff') : [`${t(s.qa === 'open' ? 'openToAll' : 'approveFirst')}`, waiting ? `${waiting} ${t('qaNew')}` : '', `${shown} ${t('qaShown')}`].filter(Boolean).join(' · '));
 
   async function copy() {
     try {
@@ -20,8 +25,16 @@
 </script>
 
 <section class="qa" aria-labelledby="qa-title">
-  <h2 id="qa-title">{t('audienceQuestions')}</h2>
-  {#if !s.qa}
+  <h2 id="qa-title">
+    <button class="fold" aria-expanded={open} onclick={() => (open = !open)}>
+      <span>{t('audienceQuestions')}</span>
+      <span class="sum quiet">{summary}</span>
+      <span class="chev" aria-hidden="true">{open ? '▴' : '▾'}</span>
+    </button>
+  </h2>
+  {#if !open}
+    <!-- folded -->
+  {:else if !s.qa}
     <p>{t('letThemAsk')}</p>
     <div class="row">
       <button onclick={() => act({ do: 'qa', mode: 'open' })}>{t('openToAll')}</button>
@@ -52,6 +65,35 @@
 </section>
 
 <style>
+  h2 {
+    margin: 0;
+    font-size: inherit;
+  }
+  .fold {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.75rem 1rem;
+    border-radius: 1rem;
+    background: var(--soft);
+    color: var(--ink);
+    text-align: start;
+  }
+  .fold > span:first-child {
+    font-size: 1.125rem;
+    font-weight: 700;
+  }
+  .sum {
+    flex: 1;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .chev {
+    margin-inline-start: auto;
+  }
   .qa,
   .helper {
     display: grid;

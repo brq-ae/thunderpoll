@@ -2,6 +2,18 @@
 
 Every release is listed here, newest first.
 
+## v0.14.0 "Front of House", 2026-12-22
+
+- Up next: the question the main button starts is shown above it, and the button says only what it does, such as "Start question 3".
+- On a laptop, your controls stay in place on one side while the questions scroll on the other. On a phone, the main button stays at the bottom of the screen.
+- The draft page starts with "Open the event" and "Rehearse".
+- Start any question from the list, out of turn; it asks once. While a question runs, nothing in the list can be moved or deleted.
+- The list shows which question is on the big screen and which is up next.
+- Audience questions fold into one line, and the add buttons sit behind one "+ Add" during an event.
+- Quiz reading time on the big screen: the question stays still, a countdown shows where the answers will appear, and they fade in there.
+- Clearer words: "Let people answer now", "Show the correct answer", "Ask a quick question". "Undo start" is quieter and further from the main button.
+- Screen readers hear when the big screen changes, and focus stays on the main button.
+
 ## v0.13.1 "Two Hands", 2026-12-21
 
 - Rehearse with two devices: your other devices see the running rehearsal ("Rehearsing now", "Go to the rehearsal") on Your events and at the top of the event, instead of starting a second one.
