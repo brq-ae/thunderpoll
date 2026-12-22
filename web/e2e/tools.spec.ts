@@ -161,11 +161,13 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     await healthy(host, shot('waiting'));
 
     // Starting out of turn asks once.
-    const second = host.getByRole('button', { name: w.startThis }).nth(1);
-    await second.click();
-    await expect(host.getByRole('button', { name: w.sure })).toBeVisible();
-    await host.getByRole('button', { name: w.sure }).click();
-    await expect(host.getByRole('button', { name: w.show })).toBeVisible();
+    // A press just after the page changed is ignored on purpose, so try until it counts.
+    await expect(async () => {
+      const sure = host.getByRole('button', { name: w.sure });
+      if (!(await sure.count())) await host.getByRole('button', { name: w.startThis }).nth(1).click({ timeout: 500 });
+      await sure.click({ timeout: 500 });
+      await expect(host.getByRole('button', { name: w.show })).toBeVisible({ timeout: 1000 });
+    }).toPass();
     // While it runs, nothing in the list can be moved or deleted, and focus stays on the main button.
     await expect(host.getByRole('button', { name: /Move up|نقل إلى أعلى/ })).toHaveCount(0);
     await expect(host.getByRole('button', { name: w.undo })).toBeVisible();
