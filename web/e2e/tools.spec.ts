@@ -163,6 +163,8 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     // Starting out of turn asks once.
     // A press just after the page changed is ignored on purpose, so try until it counts.
     await expect(async () => {
+      // Once a question runs, stop: pressing again could pick another one.
+      if (await host.getByRole('button', { name: w.show }).count()) return;
       const sure = host.getByRole('button', { name: w.sure });
       if (!(await sure.count())) await host.getByRole('button', { name: w.startThis }).nth(1).click({ timeout: 500 });
       await sure.click({ timeout: 500 });
