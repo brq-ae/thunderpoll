@@ -14,43 +14,40 @@ scripts/check.sh
 DEV=true bin/thunderpoll     # then open http://localhost:12103/host#DEVE-LOPM-ENT2
 ```
 
-## Run in Docker behind a proxy or tunnel
+## Run it in Docker
 
-Change `DOMAIN` in `compose.proxy.yml`, then:
+Choose the setup that fits, change the lines its first comments point to, and start it:
+
+| Setup | For | Open to the internet |
+|---|---|---|
+| [`compose.caddy.yml`](compose.caddy.yml) | A server of your own, such as a cloud server. HTTPS comes by itself. | Ports 80 and 443 only |
+| [`compose.tunnel.yml`](compose.tunnel.yml) | Anywhere, through a Cloudflare Tunnel | Nothing at all |
+| [`compose.proxy.yml`](compose.proxy.yml) | A proxy you already run, maybe on another machine | Port 12103, which answers only your proxy |
 
 ```sh
-docker compose -f compose.proxy.yml up -d --build
+docker compose -f compose.caddy.yml up -d --build
 ```
 
-Point your proxy or tunnel at port 12103. The first time, the log shows a link. Open it to choose your username and password:
+The first time, the log shows a link. Open it to choose your username and password:
 
 ```sh
-docker compose -f compose.proxy.yml logs app
+docker compose -f compose.caddy.yml logs app
 ```
-Automatic HTTPS without a proxy comes later; see the [build plan](docs/build-plan.md).
 
 After that, sign in at `/host`. To let someone else run their own events, open **Hosts** there and send them an invitation link. Open **Privacy page** there too, and add your name and a contact address for visitors. If anyone forgets their password, run this on the server:
 
 ```sh
-docker compose -f compose.proxy.yml exec app /thunderpoll reset-password YOUR-USERNAME
+docker compose -f compose.caddy.yml exec app /thunderpoll reset-password YOUR-USERNAME
 ```
 
-## On a public server
+### Keeping it safe
 
-`compose.proxy.yml` already keeps the app safe by default: only the server itself can reach port 12103, the container cannot change its own files, and the data folder is closed to other users. Around it:
+All three setups lock the container down: it cannot change its own files, has no extra powers, and keeps its data folder to itself.
 
-1. **Firewall:** allow only ports 22, 80 and 443 (only 22 with a Cloudflare Tunnel). Docker's published ports skip ufw, which is why the compose file binds to `127.0.0.1`.
-2. **A proxy with HTTPS on the same server,** for example Caddy. Live updates must not be buffered:
-   ```
-   quiz.example.com {
-       reverse_proxy 127.0.0.1:12103 {
-           flush_interval -1
-       }
-   }
-   ```
-3. **`TRUSTED_PROXIES`** tells the app whose note about a visitor's address to believe, so its limits apply per visitor: `private` for a proxy or tunnel on the same server or network, plus `cloudflare` if the site goes through Cloudflare. Without it, limits per address are left out.
-4. **SSH:** keys only, no passwords. Turn on automatic security updates.
-5. **Backups:** copy the `data` folder off the server every night, encrypted, and try a restore once. It holds every event and account.
+- **`TRUSTED_PROXIES`** names the proxies the app answers. Anyone else is refused, and the log names the address it refused, so a proxy left off the list is easy to add. It also tells the app whose note about a visitor's real address to believe, so its limits apply per visitor. Use `private` for any machine on your own network, your proxy's own address to be stricter, and add `cloudflare` if your site goes through Cloudflare. Without it, the app answers machines on private networks only.
+- **With your own proxy**, give the proxy's machine a fixed address in your router, and make sure the proxy does not buffer live updates.
+- **Firewall:** on a server of your own, allow only ports 22, 80 and 443 (only 22 with a tunnel). Use SSH keys, not passwords, and turn on automatic security updates.
+- **Backups:** copy the `data` folder off the server every night, encrypted, and try a restore once. It holds every event and account.
 
 ## Decisions
 

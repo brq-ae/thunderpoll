@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -44,6 +45,38 @@ func (a *app) visitor(r *http.Request) string {
 		}
 	}
 	return ""
+}
+
+// fromProxy says whether the connection came from a trusted proxy, or from
+// inside the container itself, and names where it came from.
+func (a *app) fromProxy(r *http.Request) (string, bool) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	from, err := netip.ParseAddr(host)
+	if err != nil {
+		return host, false
+	}
+	from = from.Unmap()
+	return from.String(), from.IsLoopback() || a.trusted(from)
+}
+
+// noteStranger writes a refused address to the log, once in ten minutes per
+// address, so a proxy left off the list is easy to find and a scan cannot
+// flood the log.
+func (a *app) noteStranger(from string) {
+	a.strangersMu.Lock()
+	defer a.strangersMu.Unlock()
+	now := time.Now()
+	if a.strangers == nil || len(a.strangers) > 1000 {
+		a.strangers = map[string]time.Time{}
+	}
+	if now.Sub(a.strangers[from]) < 10*time.Minute {
+		return
+	}
+	a.strangers[from] = now
+	slog.Warn("Refused a connection that did not come through a trusted proxy. If it is your proxy, add it to TRUSTED_PROXIES.", "from", from)
 }
 
 func (a *app) trusted(addr netip.Addr) bool {

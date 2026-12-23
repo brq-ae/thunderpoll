@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: for f in compose.*.yml; do docker compose -f "$f" config -q; done
       - run: docker compose -f compose.proxy.yml up -d --build --wait --wait-timeout 60
       - run: |
           curl -fsS -H 'Host: quiz.example.com' -H 'X-Forwarded-Proto: https' http://localhost:12103/ | grep -q Thunderpoll

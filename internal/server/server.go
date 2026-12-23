@@ -44,10 +44,13 @@ type app struct {
 	arrivals  *limit // new people, per event
 	actions   *limit // answers, questions and likes, per person
 	peopleMu  sync.Mutex
-	people    map[int64]int   // people given a code so far, per event
-	stopping  <-chan struct{} // closed when live channels must end
-	assets    map[string]asset
-	pages     map[string][]byte
+	people    map[int64]int // people given a code so far, per event
+	// Addresses refused for not being a trusted proxy, to log each rarely.
+	strangersMu sync.Mutex
+	strangers   map[string]time.Time
+	stopping    <-chan struct{} // closed when live channels must end
+	assets      map[string]asset
+	pages       map[string][]byte
 }
 
 const htmlTag = `<html lang="en" dir="ltr">`
@@ -254,11 +257,17 @@ func weighted(item string) (string, float64) {
 	return strings.ToLower(strings.TrimSpace(name)), q
 }
 
-// onlyThroughProxy turns a setup mistake into a clear message. It is not a
-// security boundary: someone on the same network can send the same headers.
+// onlyThroughProxy answers only the proxies in TRUSTED_PROXIES, so a port
+// that is open by mistake gives a stranger nothing, and turns setup mistakes
+// into clear messages.
 func (a *app) onlyThroughProxy(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.cfg.BehindProxy {
+			if from, ok := a.fromProxy(r); !ok {
+				a.noteStranger(from)
+				http.Error(w, "This server only answers its own proxy. This connection came from "+from+". If that is your proxy, add it to TRUSTED_PROXIES.", http.StatusForbidden)
+				return
+			}
 			host := r.Host
 			if h, _, err := net.SplitHostPort(host); err == nil {
 				host = h

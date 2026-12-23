@@ -1,0 +1,37 @@
+# A: a server of your own on the internet, such as a cloud server.
+# Caddy gets the HTTPS certificate by itself. Only ports 80 and 443 open;
+# the app has no port of its own outside.
+#   1. Point your domain at this server.
+#   2. Change the address on the next line.
+#   3. docker compose -f compose.caddy.yml up -d --build
+x-domain: &domain quiz.example.com
+
+services:
+  app:
+    build: .
+    image: thunderpoll:dev
+    restart: unless-stopped
+    environment:
+      DOMAIN: *domain
+      BEHIND_PROXY: "true"
+      TRUSTED_PROXIES: private # Caddy, on the same Docker network
+    volumes: ["./data:/data"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID] # to hand the data folder to its own user
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: [caddy, reverse-proxy, --from, *domain, --to, "app:12103"]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["./caddy:/data"] # certificates
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+    depends_on: [app]

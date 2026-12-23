@@ -1,17 +1,22 @@
+# C: a proxy you already run, such as Nginx Proxy Manager or Traefik, maybe on
+# another machine. The app's port is open to your network, but the app answers
+# only the proxies named in TRUSTED_PROXIES and refuses everyone else.
+#   1. Change the address, and TRUSTED_PROXIES to your proxy's address.
+#   2. docker compose -f compose.proxy.yml up -d --build
+#   3. Point your proxy at port 12103 on this machine.
 services:
   app:
     build: .
     image: thunderpoll:dev
     restart: unless-stopped
-    # Only this server can reach the app: your proxy or tunnel. Opening the
-    # port to every network would let people in without HTTPS.
-    ports: ["127.0.0.1:12103:12103"]
+    ports: ["12103:12103"]
     environment:
-      DOMAIN: quiz.example.com # the only line to change
+      DOMAIN: quiz.example.com # your address
       BEHIND_PROXY: "true"
-      # Whose note about a visitor's address to believe, so limits apply per
-      # visitor: "private" for a proxy or tunnel on this server or network.
-      # Add ",cloudflare" if your site goes through Cloudflare.
+      # Your proxy's address, such as 192.168.1.20 (keep it fixed in your
+      # router), or "private" for any machine on your network. Add
+      # ",cloudflare" if your site goes through Cloudflare. A refused proxy is
+      # named in the log.
       TRUSTED_PROXIES: private
     volumes: ["./data:/data"]
     read_only: true
@@ -20,6 +25,4 @@ services:
     cap_add: [CHOWN, SETUID, SETGID] # to hand the data folder to its own user
     security_opt: ["no-new-privileges:true"]
     pids_limit: 200
-    logging:
-      driver: json-file
-      options: { max-size: 10m, max-file: "3" }
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }

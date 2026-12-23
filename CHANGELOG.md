@@ -4,7 +4,8 @@ Every release is listed here, newest first.
 
 ## v0.15.0 "Lightning Rod", 2026-12-23
 
-- Safer on a public server. The example setup lets only the server itself reach the app, and the container is locked down.
+- Three ready-made setups: with Caddy on your own server (HTTPS by itself), through a Cloudflare Tunnel (no open port), or behind a proxy you already run. All of them lock the container down.
+- Behind a proxy, Thunderpoll answers only that proxy, so an open port gives strangers nothing. If your proxy is refused, the page and the log say which address to add.
 - Phones can no longer make up their own codes: "Stop joining" now really keeps newcomers out.
 - Limits against scripts: on new people, answers, questions, likes, wrong join codes and failed sign-ins. A whole room on one Wi-Fi stays well within them.
 - Nobody can keep hosts from signing in by trying many made-up names.

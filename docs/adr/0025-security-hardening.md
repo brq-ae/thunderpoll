@@ -12,7 +12,9 @@
 - **HTTPS only:** `Strict-Transport-Security` for a year. Slow requests are cut off after 20 seconds; live channels lift that limit.
 - **Word filter:** also on word-cloud words (hidden until the host shows them) and quiz names (refused). It sees through digits and look-alike letters and letters spaced apart. Zero-width characters are removed from names; control and direction characters are removed from a host's text.
 - **Helper links** carry their secret after `#`, so proxies never log it. The page hands it to the server once, which keeps it in a cookie. Older links still work.
-- **The container:** the port is bound to `127.0.0.1` in the compose file, the filesystem is read-only, all capabilities are dropped except the three needed to hand the data folder to its own user, the data folder is `0700`, and logs are capped.
+- **Behind a proxy, the app answers only its proxies:** the addresses in `TRUSTED_PROXIES`, or private networks when none are named, plus the container itself for its health check. Anyone else gets a 403 that names their address and the setting to change, and the log names it too, at most once in ten minutes per address. Most self-hosted apps leave this to the firewall; we do it in the app as well, so a port left open by mistake gives a stranger nothing, at home or on a server.
+- **Three ready-made setups**, so nobody has to work out the safe one: Caddy on the same server (only 80 and 443 open, automatic HTTPS), a Cloudflare Tunnel (nothing open), or a proxy the owner already runs (the app's port open, answering only that proxy).
+- **The container:** the filesystem is read-only, all capabilities are dropped except the three needed to hand the data folder to its own user, the data folder is `0700`, processes and logs are capped.
 
 ## Why
 Three reviews (application, infrastructure, attacker) before running on a public server found that phones could invent their own codes, that made-up sign-in names could lock hosts out, and that the example setup published the port to every network.

@@ -1,0 +1,35 @@
+# B: through a Cloudflare Tunnel, at home or on any server. No port is open
+# at all: the tunnel connects out to Cloudflare.
+#   1. In Cloudflare: Zero Trust > Networks > Tunnels > Create a tunnel.
+#      Copy its token, and add a public hostname pointing to http://app:12103
+#   2. Change the address and the token below.
+#   3. docker compose -f compose.tunnel.yml up -d --build
+services:
+  app:
+    build: .
+    image: thunderpoll:dev
+    restart: unless-stopped
+    environment:
+      DOMAIN: quiz.example.com # your address
+      BEHIND_PROXY: "true"
+      TRUSTED_PROXIES: private # the tunnel, on the same Docker network
+    volumes: ["./data:/data"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID] # to hand the data folder to its own user
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: [tunnel, --no-autoupdate, run]
+    environment:
+      TUNNEL_TOKEN: paste-your-tunnel-token-here
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+    depends_on: [app]

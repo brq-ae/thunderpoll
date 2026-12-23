@@ -19,9 +19,9 @@ type Config struct {
 	Dev         bool
 	DataDir     string
 	Listen      string
-	// Proxies are the addresses whose note about a visitor's own address is
-	// believed. Without them the app cannot tell visitors apart, so limits
-	// per address are left out rather than shared by everyone.
+	// Proxies are the addresses the app answers behind a proxy, and whose note
+	// about a visitor's own address it believes. Behind a proxy it defaults
+	// to private networks.
 	Proxies []netip.Prefix
 }
 
@@ -85,6 +85,11 @@ func Load(get func(string) string) (Config, error) {
 	}
 	if c.Proxies, err = proxies(get("TRUSTED_PROXIES")); err != nil {
 		return c, err
+	}
+	// Behind a proxy the app answers only its proxy. Without a list, that is
+	// one on the same machine or network: never the open internet.
+	if c.BehindProxy && len(c.Proxies) == 0 {
+		c.Proxies, _ = proxies("private")
 	}
 	if c.Dev {
 		// Local machine only, so plain HTTP never reaches a network.

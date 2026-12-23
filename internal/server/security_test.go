@@ -157,3 +157,45 @@ func TestBrowsersAreToldToUseHTTPSOnly(t *testing.T) {
 		t.Errorf("HSTS = %q", got)
 	}
 }
+
+// Behind a proxy the app answers only its proxies, so an open port gives a
+// stranger nothing, and says plainly what to fix when the proxy is missing.
+func TestOnlyTheProxyIsAnswered(t *testing.T) {
+	for _, c := range []struct {
+		proxies, from string
+		ok            bool
+	}{
+		{"10.0.0.2", "10.0.0.2:5000", true},
+		{"10.0.0.2", "10.0.0.3:5000", false}, // another device on the same network
+		{"10.0.0.2", "127.0.0.1:5000", true}, // the container itself
+		{"", "192.168.1.5:5000", true},       // by default, a proxy on the same network
+		{"", "203.0.113.5:5000", false},      // but never the open internet
+		{"private, cloudflare", "[2001:db8::1]:5000", false},
+	} {
+		cfg, err := config.Load(func(k string) string {
+			return map[string]string{"DOMAIN": "quiz.example.com", "BEHIND_PROXY": "true", "TRUSTED_PROXIES": c.proxies}[k]
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, _, _ := site(t, cfg)
+		for _, path := range []string{"/", "/healthz"} {
+			r := httptest.NewRequest("GET", path, nil)
+			r.Host = "quiz.example.com"
+			r.RemoteAddr = c.from
+			r.Header.Set("X-Forwarded-Proto", "https")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			want := 200
+			if !c.ok && path == "/" {
+				want = 403
+			}
+			if w.Code != want {
+				t.Errorf("%s from %s with %q = %d, want %d", path, c.from, c.proxies, w.Code, want)
+			}
+			if w.Code == 403 && !strings.Contains(w.Body.String(), "TRUSTED_PROXIES") {
+				t.Errorf("the refusal does not say what to fix: %s", w.Body.String())
+			}
+		}
+	}
+}

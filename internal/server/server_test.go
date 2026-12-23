@@ -46,13 +46,20 @@ func site(t *testing.T, cfg config.Config) (http.Handler, *store.Store, chan str
 }
 
 func handler(t *testing.T) http.Handler {
-	h, _, _ := site(t, config.Config{Domain: "quiz.example.com", BehindProxy: true})
+	cfg, err := config.Load(func(k string) string {
+		return map[string]string{"DOMAIN": "quiz.example.com", "BEHIND_PROXY": "true"}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _, _ := site(t, cfg)
 	return h
 }
 
 func get(h http.Handler, path string, change func(*http.Request)) *http.Response {
 	r := httptest.NewRequest("GET", "http://quiz.example.com"+path, nil)
 	r.Header.Set("X-Forwarded-Proto", "https")
+	r.RemoteAddr = "10.0.0.2:1234" // the proxy
 	if change != nil {
 		change(r)
 	}
