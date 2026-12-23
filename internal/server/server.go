@@ -15,6 +15,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"thunderpoll/internal/account"
@@ -34,10 +35,19 @@ type app struct {
 	live         *live.Manager
 	setupCode    string
 	deviceSecret string
+	peopleSecret string
 	tries        account.Tries
-	stopping     <-chan struct{} // closed when live channels must end
-	assets       map[string]asset
-	pages        map[string][]byte
+	// Limits, so one machine or script cannot take over an event or the site.
+	signIns   *limit // sign-in, sign-up and reset tries, per address
+	badCodes  *limit // join codes that lead nowhere, per address
+	newcomers *limit // new people, per address
+	arrivals  *limit // new people, per event
+	actions   *limit // answers, questions and likes, per person
+	peopleMu  sync.Mutex
+	people    map[int64]int   // people given a code so far, per event
+	stopping  <-chan struct{} // closed when live channels must end
+	assets    map[string]asset
+	pages     map[string][]byte
 }
 
 const htmlTag = `<html lang="en" dir="ltr">`
@@ -84,6 +94,16 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 	if a.deviceSecret, err = st.Secret(context.Background(), "device"); err != nil {
 		return nil, err
 	}
+	if a.peopleSecret, err = st.Secret(context.Background(), "participant"); err != nil {
+		return nil, err
+	}
+	a.signIns = newLimit(20, 10, 50_000)
+	a.badCodes = newLimit(30, 30, 50_000)
+	// A whole room may share one address, so these are generous.
+	a.newcomers = newLimit(600, 400, 50_000)
+	a.arrivals = newLimit(1200, 600, 10_000)
+	a.actions = newLimit(60, 30, 200_000)
+	a.people = map[int64]int{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.homePage)
 	mux.HandleFunc("GET /{code}", a.phonePage)
@@ -96,10 +116,12 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 	mux.HandleFunc("POST /p/{code}/more", a.phone(a.more))
 	mux.HandleFunc("POST /p/{code}/ask", a.phone(a.ask))
 	mux.HandleFunc("POST /p/{code}/like", a.phone(a.like))
-	mux.HandleFunc("GET /help/{token}", a.helperPage)
-	mux.HandleFunc("GET /h/{token}/live", a.helper(a.helperLive))
-	mux.HandleFunc("GET /h/{token}/state", a.helper(a.helperState))
-	mux.HandleFunc("POST /h/{token}/do", a.helper(a.helperAct))
+	mux.HandleFunc("GET /help", a.helperPage)
+	mux.HandleFunc("GET /help/{token}", a.oldHelperLink)
+	mux.HandleFunc("POST /h/enter", a.slow(a.helperEnter))
+	mux.HandleFunc("GET /h/live", a.helper(a.helperLive))
+	mux.HandleFunc("GET /h/state", a.helper(a.helperState))
+	mux.HandleFunc("POST /h/do", a.helper(a.helperAct))
 	mux.HandleFunc("GET /host", a.hostPage)
 	mux.HandleFunc("GET /host/events/{id}", a.eventPage)
 	mux.HandleFunc("GET /screen/{id}", a.screenPage)
@@ -119,17 +141,17 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 	mux.HandleFunc("GET /host/ai", a.user(a.aiInstructions))
 	mux.HandleFunc("POST /host/ai/check", a.user(a.aiCheck))
 	mux.HandleFunc("POST /host/ai", a.user(a.aiCreate))
-	mux.HandleFunc("POST /host/signup", a.signUp)
-	mux.HandleFunc("POST /host/invited", a.invited)
-	mux.HandleFunc("POST /host/join", a.join)
+	mux.HandleFunc("POST /host/signup", a.slow(a.signUp))
+	mux.HandleFunc("POST /host/invited", a.slow(a.invited))
+	mux.HandleFunc("POST /host/join", a.slow(a.join))
 	mux.HandleFunc("GET /host/hosts", a.admin(a.listHosts))
 	mux.HandleFunc("POST /host/hosts/invite", a.admin(a.invite))
 	mux.HandleFunc("POST /host/hosts/invites/{id}/cancel", a.admin(a.cancelInvite))
 	mux.HandleFunc("POST /host/hosts/{id}/remove", a.admin(a.removeHost))
 	mux.HandleFunc("POST /host/hosts/{id}/reset", a.admin(a.resetLink))
-	mux.HandleFunc("POST /host/resetting", a.resetting)
-	mux.HandleFunc("POST /host/reset", a.reset)
-	mux.HandleFunc("POST /host/enter", a.enter)
+	mux.HandleFunc("POST /host/resetting", a.slow(a.resetting))
+	mux.HandleFunc("POST /host/reset", a.slow(a.reset))
+	mux.HandleFunc("POST /host/enter", a.slow(a.enter))
 	mux.HandleFunc("POST /host/leave", a.leave)
 	mux.HandleFunc("POST /host/password", a.changePassword)
 	mux.HandleFunc("GET /host/events/{id}/live", a.host(a.hostLive))
@@ -142,7 +164,7 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", a.health)
 	root.Handle("/", a.onlyThroughProxy(http.NewCrossOriginProtection().Handler(mux)))
-	return headers(root), nil
+	return headers(root, !cfg.Dev), nil
 }
 
 func pack(kind string, raw []byte) asset {
@@ -252,9 +274,13 @@ func (a *app) onlyThroughProxy(next http.Handler) http.Handler {
 	})
 }
 
-func headers(next http.Handler) http.Handler {
+func headers(next http.Handler, https bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if https {
+			// Browsers then never try this site over plain HTTP again.
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")

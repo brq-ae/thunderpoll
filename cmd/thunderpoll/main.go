@@ -21,7 +21,7 @@ import (
 )
 
 // version matches the newest release in CHANGELOG.md and its Git tag.
-const version = "0.14.0"
+const version = "0.15.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -80,7 +80,8 @@ func run(args []string) error {
 		return err
 	}
 	// No WriteTimeout: live updates keep a response open for the whole event.
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	// ReadTimeout cuts off a request sent very slowly; live channels lift it.
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	srv.RegisterOnShutdown(func() { close(stopping) })
 	go events.Tidy(ctx)
 	failed := make(chan error, 1)

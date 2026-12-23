@@ -69,7 +69,16 @@ func joinCode(s string) bool {
 
 func (a *app) phonePage(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
+	visitor := a.visitor(r)
+	if a.badCodes.spent(visitor, time.Now()) {
+		w.Header().Set("Retry-After", "60")
+		a.serve(w, r, http.StatusTooManyRequests, "home", a.language(r), "", `{"busy":true}`)
+		return
+	}
 	e, old, err := a.live.ByCode(r.Context(), code)
+	if errors.Is(err, store.ErrNotFound) {
+		a.badCodes.allow(visitor, time.Now())
+	}
 	if err == nil && !a.mayJoin(r, e, old) {
 		a.serve(w, r, http.StatusForbidden, "home", a.language(r), "", `{"stopped":true}`)
 		return
@@ -82,6 +91,11 @@ func (a *app) phonePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := a.participant(w, r, e)
+	if who == nil {
+		w.Header().Set("Retry-After", "5")
+		a.serve(w, r, http.StatusTooManyRequests, "home", a.language(r), "", `{"busy":true}`)
+		return
+	}
 	you, err := a.you(r, e, who)
 	if err != nil {
 		fail(w, err)

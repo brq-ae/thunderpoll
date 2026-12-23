@@ -122,8 +122,16 @@ func (t *Tries) Begin(name string, now time.Time) time.Duration {
 				}
 			}
 		}
+		// Still full: forget the name tried longest ago. Refusing newcomers
+		// instead would let a stranger lock everyone out with made-up names.
 		if len(t.list) >= 10_000 {
-			return 30 * time.Second
+			var oldest string
+			for k, v := range t.list {
+				if oldest == "" || v.next.Before(t.list[oldest].next) {
+					oldest = k
+				}
+			}
+			delete(t.list, oldest)
 		}
 		e = &tries{}
 		t.list[name] = e

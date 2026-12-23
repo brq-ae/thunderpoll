@@ -266,6 +266,8 @@ func (e *Event) Name(ctx context.Context, who, name string) error {
 	}
 	if name == "" {
 		name = newName(e.data.Lang, e.taken)
+	} else if held(name) {
+		return ErrRude
 	} else if plain(name) != plain(p.Name) && e.taken(name) {
 		return ErrTaken
 	}

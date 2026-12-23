@@ -77,6 +77,9 @@ func (e *Event) spotlight() *question {
 // ErrTooMany means that person has sent all the questions they may.
 var ErrTooMany = errors.New("enough questions from that person")
 
+// MostQuestions is how many audience questions one event takes.
+const MostQuestions = 1000
+
 // Ask takes a question from the audience. Questions the word filter catches
 // always wait for approval.
 func (e *Event) Ask(ctx context.Context, who []byte, text, name string) (waiting bool, err error) {
@@ -84,6 +87,10 @@ func (e *Event) Ask(ctx context.Context, who []byte, text, name string) (waiting
 	defer e.mu.Unlock()
 	if e.data.State != store.Live || e.data.QA == store.QAClosed {
 		return false, ErrNotNow
+	}
+	// Far more than a room can read, so a flood cannot fill the server.
+	if len(e.questions) >= MostQuestions {
+		return false, ErrTooMany
 	}
 	q := store.Question{Who: who, Text: text, Name: name, State: store.Shown, Held: held(text) || held(name)}
 	if q.Held || e.data.QA == store.QAApprove {

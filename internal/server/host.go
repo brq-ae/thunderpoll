@@ -176,7 +176,7 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 	case "replace":
 		err = e.Rename(ctx, o.Player)
 	case "rename":
-		title := strings.TrimSpace(o.Title)
+		title := clean(o.Title)
 		if n := utf8.RuneCountInString(title); n == 0 || n > 100 || o.Lang != "en" && o.Lang != "ar" {
 			refuse(w, http.StatusBadRequest, "badTitle")
 			return
@@ -225,7 +225,7 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 // poll reads a question as far as it is written. Unfinished ones are kept, so
 // nothing is lost while typing, but they cannot be started.
 func (o order) poll() (store.Poll, bool) {
-	p := store.Poll{ID: o.Poll, Question: strings.TrimSpace(o.Question), Kind: o.Kind, Seconds: o.Seconds, Strict: o.Strict}
+	p := store.Poll{ID: o.Poll, Question: clean(o.Question), Kind: o.Kind, Seconds: o.Seconds, Strict: o.Strict}
 	switch o.Kind {
 	case "", store.KindChoice:
 		p.Live = o.Live
@@ -258,7 +258,7 @@ func (o order) poll() (store.Poll, bool) {
 		p.Seconds = 30
 	}
 	for i, label := range o.Options {
-		if label = strings.TrimSpace(label); label != "" {
+		if label = clean(label); label != "" {
 			right := o.Kind == store.KindTyped || o.Kind == store.KindQuiz && o.Correct != nil && *o.Correct == i
 			p.Options = append(p.Options, store.Option{Label: label, Correct: right})
 			if utf8.RuneCountInString(label) > 100 {
@@ -267,6 +267,24 @@ func (o order) poll() (store.Poll, bool) {
 		}
 	}
 	return p, utf8.RuneCountInString(p.Question) <= 200 && (len(p.Options) <= store.MaxOptions || p.Kind == store.KindScale)
+}
+
+// invisible removes zero-width characters from names, so two names that look
+// the same are the same. Characters that turn text around are refused by words.
+var invisible = strings.NewReplacer("\u200b", "", "\u200c", "", "\u200d", "", "\u2060", "", "\ufeff", "")
+
+// clean removes what nobody should see in a host's text: control and
+// direction characters. Joiners stay, as Arabic and emoji need them.
+func clean(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == '\u200c' || r == '\u200d' {
+			return r
+		}
+		if unicode.Is(unicode.C, r) && r != '\n' {
+			return -1
+		}
+		return r
+	}, s))
 }
 
 // words cleans up something a person typed, or says it is empty, too long or

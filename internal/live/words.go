@@ -35,7 +35,7 @@ func (e *Event) words(ctx context.Context, p *store.Poll, all bool) ([]word, err
 	out := []word{}
 	for _, g := range given { // the most common spelling comes first
 		key := plain(g.Text)
-		rude := p.Kind == store.KindText && held(g.Text)
+		rude := held(g.Text) // rude answers wait until the host shows them
 		gone := hidden[key] != rude
 		if key == "" || gone && !all {
 			continue
@@ -69,7 +69,7 @@ func (e *Event) HideWord(ctx context.Context, poll int64, text string, hide bool
 	if p == nil || p.Kind != store.KindCloud && p.Kind != store.KindText || p.Phase == store.PhaseReady || e.data.State != store.Live || key == "" {
 		return ErrNotNow
 	}
-	if p.Kind == store.KindText && held(text) {
+	if held(text) {
 		hide = !hide // the mark means the host showed it after all
 	}
 	if err := e.st.HideWord(ctx, poll, key, hide); err != nil {

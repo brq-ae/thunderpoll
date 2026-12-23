@@ -1,8 +1,10 @@
 package server
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"log/slog"
 	mrand "math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +29,10 @@ func (a *app) stream(w http.ResponseWriter, r *http.Request, e *live.Event, role
 	sub := e.Subscribe(role, string(who))
 	defer sub.Close()
 	rc := http.NewResponseController(w)
+	// The channel stays open for the whole event, past the server's read limit.
+	if err := rc.SetReadDeadline(time.Time{}); err != nil {
+		slog.Warn("Live channel may close early", "error", err)
+	}
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache, no-transform")
@@ -84,17 +91,52 @@ func (a *app) you(r *http.Request, e *live.Event, who []byte) (string, error) {
 }
 
 // participant returns the random code this phone uses in one event. Each event
-// gets its own, so answers cannot be linked from one event to another.
+// gets its own, so answers cannot be linked from one event to another. The
+// server signs the codes it gives, so nobody can make up their own, and it
+// gives a limited number, so a script cannot invent a crowd. Nil means no
+// code could be given now.
 func (a *app) participant(w http.ResponseWriter, r *http.Request, e *live.Event) []byte {
-	name := "p" + strconv.FormatInt(e.ID(), 10)
-	token := ""
-	if c, err := r.Cookie(name); err == nil && len(c.Value) == 26 {
-		token = c.Value
-	} else {
-		token = rand.Text()
-		http.SetCookie(w, a.cookie(name, token, 7*24*time.Hour))
+	if token := a.phoneToken(r, e); token != "" {
+		return hash(token)
 	}
+	now := time.Now()
+	if !a.newcomers.allow(a.visitor(r), now) || !a.arrivals.allow(strconv.FormatInt(e.ID(), 10), now) {
+		return nil
+	}
+	a.peopleMu.Lock()
+	full := a.people[e.ID()] >= mostPeople
+	if !full {
+		if len(a.people) > 10_000 {
+			clear(a.people) // only a safeguard; restarts clear it too
+		}
+		a.people[e.ID()]++
+	}
+	a.peopleMu.Unlock()
+	if full {
+		return nil
+	}
+	token := rand.Text()
+	http.SetCookie(w, a.cookie("p"+strconv.FormatInt(e.ID(), 10), token+"."+a.sign(e.ID(), token), 7*24*time.Hour))
 	return hash(token)
+}
+
+// phoneToken returns this phone's code for the event if the server gave it.
+func (a *app) phoneToken(r *http.Request, e *live.Event) string {
+	c, err := r.Cookie("p" + strconv.FormatInt(e.ID(), 10))
+	if err != nil {
+		return ""
+	}
+	token, mark, ok := strings.Cut(c.Value, ".")
+	if !ok || len(token) != 26 || !hmac.Equal([]byte(mark), []byte(a.sign(e.ID(), token))) {
+		return ""
+	}
+	return token
+}
+
+func (a *app) sign(event int64, token string) string {
+	m := hmac.New(sha256.New, []byte(a.peopleSecret))
+	m.Write([]byte(strconv.FormatInt(event, 10) + "." + token))
+	return hex.EncodeToString(m.Sum(nil)[:16])
 }
 
 func (a *app) cookie(name, value string, keep time.Duration) *http.Cookie {
@@ -117,14 +159,20 @@ func (a *app) phone(next func(http.ResponseWriter, *http.Request, *live.Event, [
 			refuse(w, http.StatusForbidden, "joiningStopped")
 			return
 		}
-		next(w, r, e, a.participant(w, r, e))
+		who := a.participant(w, r, e)
+		if who == nil || r.Method == http.MethodPost && !a.actions.allow(strconv.FormatInt(e.ID(), 10)+string(who), time.Now()) {
+			w.Header().Set("Retry-After", "5")
+			refuse(w, http.StatusTooManyRequests, "tooBusy")
+			return
+		}
+		next(w, r, e, who)
 	}
 }
 
 // mayJoin says whether this phone may use the event: always once it is in,
 // and for newcomers only while joining is open and with the current code.
 func (a *app) mayJoin(r *http.Request, e *live.Event, old bool) bool {
-	if c, err := r.Cookie("p" + strconv.FormatInt(e.ID(), 10)); err == nil && len(c.Value) == 26 {
+	if a.phoneToken(r, e) != "" {
 		return true
 	}
 	return !old && e.Joining()
@@ -192,7 +240,7 @@ func (a *app) name(w http.ResponseWriter, r *http.Request, e *live.Event, who []
 		return
 	}
 	name := ""
-	if in.Name != "" {
+	if in.Name = invisible.Replace(in.Name); in.Name != "" {
 		var ok bool
 		if name, ok = words(in.Name, 20); !ok {
 			refuse(w, http.StatusBadRequest, "badName")
@@ -201,6 +249,8 @@ func (a *app) name(w http.ResponseWriter, r *http.Request, e *live.Event, who []
 	}
 	if err := e.Name(r.Context(), string(who), name); errors.Is(err, live.ErrTaken) {
 		refuse(w, http.StatusConflict, "takenName")
+	} else if errors.Is(err, live.ErrRude) {
+		refuse(w, http.StatusBadRequest, "rudeName")
 	} else if errors.Is(err, live.ErrNotNow) {
 		refuse(w, http.StatusConflict, "fixedName")
 	} else if err != nil {
@@ -285,19 +335,16 @@ func (a *app) like(w http.ResponseWriter, r *http.Request, e *live.Event, who []
 	reply(w, fmt.Sprintf(`{"liked":%s}`, b))
 }
 
-// helper wraps what the helper link may reach. A cancelled link looks like no
-// link at all.
+// helper wraps what the helper link may reach. The link's secret part comes
+// after # so it never reaches a proxy's log; the page hands it over once and
+// it is kept in a cookie. A cancelled link looks like no link at all.
 func (a *app) helper(next func(http.ResponseWriter, *http.Request, *live.Event)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := r.PathValue("token")
-		id, err := a.st.EventByHelper(r.Context(), token)
-		var e *live.Event
-		if err == nil {
-			e, err = a.live.Get(r.Context(), id)
+		token := ""
+		if c, err := r.Cookie("helper"); err == nil {
+			token = c.Value
 		}
-		if err == nil && !e.Helps(token) {
-			err = store.ErrNotFound
-		}
+		e, err := a.helping(r, token)
 		if err != nil {
 			fail(w, err)
 			return
@@ -307,10 +354,55 @@ func (a *app) helper(next func(http.ResponseWriter, *http.Request, *live.Event))
 	}
 }
 
+func (a *app) helping(r *http.Request, token string) (*live.Event, error) {
+	if token == "" {
+		return nil, store.ErrNotFound
+	}
+	id, err := a.st.EventByHelper(r.Context(), token)
+	var e *live.Event
+	if err == nil {
+		e, err = a.live.Get(r.Context(), id)
+	}
+	if err == nil && !e.Helps(token) {
+		err = store.ErrNotFound
+	}
+	return e, err
+}
+
+// helperEnter takes the secret from the link and keeps it in a cookie.
+func (a *app) helperEnter(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Token string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
+		http.Error(w, "unreadable", http.StatusBadRequest)
+		return
+	}
+	if _, err := a.helping(r, in.Token); err != nil {
+		fail(w, err)
+		return
+	}
+	http.SetCookie(w, a.cookie("helper", in.Token, 24*time.Hour))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// oldHelperLink keeps links made before the secret moved behind # working.
+func (a *app) oldHelperLink(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(w, r, "/help#"+url.PathEscape(r.PathValue("token")), http.StatusSeeOther)
+}
+
+// helperPage shows the helper's desk, or, the first time, a page that hands
+// the link's secret to the server and comes back.
 func (a *app) helperPage(w http.ResponseWriter, r *http.Request) {
-	a.helper(func(w http.ResponseWriter, r *http.Request, e *live.Event) {
-		a.serve(w, r, http.StatusOK, "helper", e.Lang(), "", fmt.Sprintf(`{"token":%s,"state":%s}`, quoted(r.PathValue("token")), e.State(live.Helper)))
-	})(w, r)
+	token := ""
+	if c, err := r.Cookie("helper"); err == nil {
+		token = c.Value
+	}
+	if e, err := a.helping(r, token); err == nil {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		a.serve(w, r, http.StatusOK, "helper", e.Lang(), "", fmt.Sprintf(`{"state":%s}`, e.State(live.Helper)))
+		return
+	}
+	a.serve(w, r, http.StatusOK, "helper", a.language(r), "", `{"enter":true}`)
 }
 
 func (a *app) helperLive(w http.ResponseWriter, r *http.Request, e *live.Event) {

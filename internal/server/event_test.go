@@ -551,17 +551,28 @@ func TestAudienceQuestionsOverTheWeb(t *testing.T) {
 	}
 	asked, link := s.Questions[0].ID, s.HelperOn
 
+	// The link's secret comes after #, so proxies never log it. The page hands
+	// it over once; a cookie keeps it.
 	helper := newBrowser(srv.URL)
-	if code, page, _ := helper.read("GET", "/help/"+link, "", ""); code != 200 || !strings.Contains(page, "When is the break?") {
+	if code, page, _ := helper.read("GET", "/help", "", ""); code != 200 || !strings.Contains(page, `{"enter":true}`) {
+		t.Errorf("helper page before entering = %d %s", code, page)
+	}
+	if code, _ := post(helper, "/h/enter", `{"token":"not-the-link"}`); code != 404 {
+		t.Errorf("a made-up link = %d", code)
+	}
+	if code, _ := post(helper, "/h/enter", fmt.Sprintf(`{"token":%q}`, link)); code != 204 {
+		t.Fatalf("entering = %d", code)
+	}
+	if code, page, _ := helper.read("GET", "/help", "", ""); code != 200 || !strings.Contains(page, "When is the break?") {
 		t.Errorf("helper page = %d %s", code, page)
 	}
-	if code, _ := post(helper, "/h/"+link+"/do", fmt.Sprintf(`{"do":"show","asked":%d}`, asked)); code != 409 {
+	if code, _ := post(helper, "/h/do", fmt.Sprintf(`{"do":"show","asked":%d}`, asked)); code != 409 {
 		t.Errorf("the helper put a question on screen: %d", code)
 	}
-	if code, body := post(helper, "/h/"+link+"/do", fmt.Sprintf(`{"do":"approve","asked":%d}`, asked)); code != 200 || !strings.Contains(body, `"state":"live"`) {
+	if code, body := post(helper, "/h/do", fmt.Sprintf(`{"do":"approve","asked":%d}`, asked)); code != 200 || !strings.Contains(body, `"state":"live"`) {
 		t.Errorf("approve = %d %s", code, body)
 	}
-	if code, _ := post(helper, "/h/"+link+"/do", `{"do":"end"}`); code != 409 {
+	if code, _ := post(helper, "/h/do", `{"do":"end"}`); code != 409 {
 		t.Errorf("the helper did something else: %d", code)
 	}
 	if code, body := post(phone, "/p/"+s.Code+"/like", fmt.Sprintf(`{"question":%d,"like":true}`, asked)); code != 200 || body != fmt.Sprintf(`{"liked":[%d]}`, asked) {
@@ -580,10 +591,10 @@ func TestAudienceQuestionsOverTheWeb(t *testing.T) {
 		t.Errorf("spotlight = %+v", s.Spotlight)
 	}
 	do(`{"do":"noHelper"}`)
-	if code, _, _ := helper.read("GET", "/h/"+link+"/state", "", ""); code != 404 {
+	if code, _, _ := helper.read("GET", "/h/state", "", ""); code != 404 {
 		t.Errorf("a cancelled helper link = %d", code)
 	}
-	if code, _ := post(helper, "/h/"+link+"/do", fmt.Sprintf(`{"do":"hide","asked":%d}`, asked)); code != 404 {
+	if code, _ := post(helper, "/h/do", fmt.Sprintf(`{"do":"hide","asked":%d}`, asked)); code != 404 {
 		t.Errorf("a cancelled helper acted: %d", code)
 	}
 }

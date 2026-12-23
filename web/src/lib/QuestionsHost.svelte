@@ -6,7 +6,7 @@
   // Opening audience questions, and the helper link.
   let { s, act, site }: { s: State; act: Act; site: string } = $props();
   let copied = $state(false);
-  const link = $derived(s.helper ? `${site}/help/${s.helper}` : '');
+  const link = $derived(s.helper ? `${site}/help#${s.helper}` : '');
   // Folded to one line until the host opens it, so the controls stay near.
   let open = $state(false);
   const waiting = $derived((s.questions ?? []).filter((q) => q.state === 'waiting').length);

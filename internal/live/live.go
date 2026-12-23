@@ -742,6 +742,9 @@ func (s *Sub) Close() {
 // sentences for open text, a few words for anything else.
 var ErrTooLong = errors.New("that answer is too long")
 
+// ErrRude refuses a name the word filter catches. It would be on the big screen.
+var ErrRude = errors.New("that name uses a word that is not allowed")
+
 func (e *Event) Vote(ctx context.Context, v store.Vote) (store.Saved, error) {
 	v.Event = e.id
 	e.mu.Lock()

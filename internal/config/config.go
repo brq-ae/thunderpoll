@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,6 +19,54 @@ type Config struct {
 	Dev         bool
 	DataDir     string
 	Listen      string
+	// Proxies are the addresses whose note about a visitor's own address is
+	// believed. Without them the app cannot tell visitors apart, so limits
+	// per address are left out rather than shared by everyone.
+	Proxies []netip.Prefix
+}
+
+// cloudflare is where Cloudflare's servers connect from, as it publishes at
+// https://www.cloudflare.com/ips/.
+var cloudflare = []string{
+	"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18",
+	"108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17",
+	"162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+	"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
+	"2a06:98c0::/29", "2c0f:f248::/32",
+}
+
+// private covers a proxy on the same machine or network, such as Caddy, Nginx,
+// a Docker network or a Cloudflare Tunnel.
+var private = []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"}
+
+// proxies reads TRUSTED_PROXIES: "private", "cloudflare", addresses and
+// ranges, separated by commas.
+func proxies(text string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, part := range strings.Split(text, ",") {
+		part = strings.ToLower(strings.TrimSpace(part))
+		list := []string{part}
+		switch part {
+		case "":
+			continue
+		case "cloudflare":
+			list = cloudflare
+		case "private":
+			list = private
+		}
+		for _, item := range list {
+			p, err := netip.ParsePrefix(item)
+			if err != nil {
+				a, err2 := netip.ParseAddr(item)
+				if err2 != nil {
+					return nil, fmt.Errorf("TRUSTED_PROXIES: %q is not an address, a range, private or cloudflare", item)
+				}
+				p = netip.PrefixFrom(a, a.BitLen())
+			}
+			out = append(out, p.Masked())
+		}
+	}
+	return out, nil
 }
 
 var domainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$`)
@@ -32,6 +81,9 @@ func Load(get func(string) string) (Config, error) {
 		return c, err
 	}
 	if c.BehindProxy, err = flag(get, "BEHIND_PROXY"); err != nil {
+		return c, err
+	}
+	if c.Proxies, err = proxies(get("TRUSTED_PROXIES")); err != nil {
 		return c, err
 	}
 	if c.Dev {

@@ -2,6 +2,17 @@
 
 Every release is listed here, newest first.
 
+## v0.15.0 "Lightning Rod", 2026-12-23
+
+- Safer on a public server. The example setup lets only the server itself reach the app, and the container is locked down.
+- Phones can no longer make up their own codes: "Stop joining" now really keeps newcomers out.
+- Limits against scripts: on new people, answers, questions, likes, wrong join codes and failed sign-ins. A whole room on one Wi-Fi stays well within them.
+- Nobody can keep hosts from signing in by trying many made-up names.
+- The word filter now also checks word clouds and quiz names, and sees through tricks like "sh1t" or spaced-out letters.
+- Helper links keep their secret out of server logs. Links already sent still work.
+- Browsers are told to use HTTPS only.
+- New setting `TRUSTED_PROXIES`, so limits apply per visitor behind a proxy or Cloudflare.
+
 ## v0.14.0 "Front of House", 2026-12-22
 
 - Up next: the question the main button starts is shown above it, and the button says only what it does, such as "Start question 3".

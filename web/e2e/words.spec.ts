@@ -6,8 +6,8 @@ test.afterEach(async ({ browser }) => {
 });
 
 const words = {
-  'en-GB': { scale: '+ Add a scale', cloud: '+ Add a word cloud', question: /^Question \d/, points: 'Points on the scale', low: 'What 1 means (optional)', high: 'What the top means (optional)', done: 'Done', open: 'Open the event', start: /^Start question/, show: 'Show results', showWords: 'Show the words', average: 'Average', word: 'Your word', send: 'Send', saved: '✓ Saved. You can change it.', hide: 'Hide: idiot', review: 'Words so far. Only you see this list, and hidden words never reach the screen.', end: 'End the event', sure: 'Press again to end it for everyone' },
-  'ar-AE': { scale: '+ إضافة مقياس', cloud: '+ إضافة سحابة كلمات', question: /^السؤال \d/, points: 'درجات المقياس', low: 'معنى 1 (اختياري)', high: 'معنى الدرجة العليا (اختياري)', done: 'تم', open: 'افتتاح الفعالية', start: /^بدء السؤال/, show: 'عرض النتائج', showWords: 'عرض الكلمات', average: 'المتوسط', word: 'كلمتك', send: 'إرسال', saved: '✓ تم الحفظ. يمكن تغييرها.', hide: 'إخفاء: idiot', review: 'الكلمات حتى الآن. هذه القائمة تظهر لك فقط، والكلمات المخفية لا تصل إلى الشاشة أبدًا.', end: 'إنهاء الفعالية', sure: 'اضغط مرة أخرى لإنهائها للجميع' },
+  'en-GB': { scale: '+ Add a scale', cloud: '+ Add a word cloud', question: /^Question \d/, points: 'Points on the scale', low: 'What 1 means (optional)', high: 'What the top means (optional)', done: 'Done', open: 'Open the event', start: /^Start question/, show: 'Show results', showWords: 'Show the words', average: 'Average', word: 'Your word', send: 'Send', saved: '✓ Saved. You can change it.', hidden: 'Show again: idiot', review: 'Words so far. Only you see this list, and hidden words never reach the screen.', end: 'End the event', sure: 'Press again to end it for everyone' },
+  'ar-AE': { scale: '+ إضافة مقياس', cloud: '+ إضافة سحابة كلمات', question: /^السؤال \d/, points: 'درجات المقياس', low: 'معنى 1 (اختياري)', high: 'معنى الدرجة العليا (اختياري)', done: 'تم', open: 'افتتاح الفعالية', start: /^بدء السؤال/, show: 'عرض النتائج', showWords: 'عرض الكلمات', average: 'المتوسط', word: 'كلمتك', send: 'إرسال', saved: '✓ تم الحفظ. يمكن تغييرها.', hidden: 'إظهار مجددًا: idiot', review: 'الكلمات حتى الآن. هذه القائمة تظهر لك فقط، والكلمات المخفية لا تصل إلى الشاشة أبدًا.', end: 'إنهاء الفعالية', sure: 'اضغط مرة أخرى لإنهائها للجميع' },
 } as const;
 
 for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as const) {
@@ -75,7 +75,8 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     }
     await healthy(phones[0], shot('phone-cloud'));
     await expect(host.getByText(w.review)).toBeVisible();
-    await press(host, w.hide);
+    // The word filter hides it by itself; the host could still show it.
+    await expect(host.getByRole('button', { name: w.hidden, exact: true })).toBeVisible();
     await expect(host.locator('.review .gone')).toHaveCount(1);
     await healthy(host, shot('host-review'));
     await next(w.showWords, () => expect(screen.locator('ul li')).toHaveCount(1, { timeout: 1500 }));
