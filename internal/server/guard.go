@@ -25,7 +25,7 @@ func (a *app) visitor(r *http.Request) string {
 	}
 	from = from.Unmap()
 	if a.cfg.Dev {
-		return from.String()
+		return "" // on a developer's own machine everyone is the same visitor
 	}
 	if !a.trusted(from) {
 		if a.cfg.BehindProxy {

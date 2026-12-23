@@ -98,7 +98,9 @@ func New(cfg config.Config, st *store.Store, events *live.Manager, setupCode str
 		return nil, err
 	}
 	a.signIns = newLimit(20, 10, 50_000)
-	a.badCodes = newLimit(30, 30, 50_000)
+	// A whole room may share one address and some will mistype the code; a
+	// script trying 900,000 codes still gets nowhere.
+	a.badCodes = newLimit(60, 100, 50_000)
 	// A whole room may share one address, so these are generous.
 	a.newcomers = newLimit(600, 400, 50_000)
 	a.arrivals = newLimit(1200, 600, 10_000)

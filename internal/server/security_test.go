@@ -78,15 +78,34 @@ func TestSignInTriesCannotLockOthersOut(t *testing.T) {
 }
 
 func TestFailedSignInsAreLimitedPerAddress(t *testing.T) {
-	srv, _ := running(t)
-	b, _ := signIn(t, srv.URL)
+	cfg, err := config.Load(func(k string) string {
+		return map[string]string{"DOMAIN": "quiz.example.com", "BEHIND_PROXY": "true", "TRUSTED_PROXIES": "private"}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _, _ := site(t, cfg)
+	try := func(i int, from string) (int, string) {
+		r := httptest.NewRequest("POST", "/host/enter", strings.NewReader("username=nobody"+string(rune('a'+i))+"&password=wrong+wrong+wrong"))
+		r.Host = "quiz.example.com"
+		r.RemoteAddr = "10.0.0.2:1234"
+		r.Header.Set("X-Forwarded-Proto", "https")
+		r.Header.Set("X-Forwarded-For", from)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
 	refused := false
 	for i := range 15 {
-		code, body := b.form(t, "/host/enter", "username", "nobody"+string(rune('a'+i)), "password", "wrong wrong wrong")
+		code, body := try(i, "203.0.113.9")
 		refused = refused || code == 429 && body == "tooManyTries"
 	}
 	if !refused {
 		t.Fatal("15 failed sign-ins in a row from one address were all tried")
+	}
+	if code, _ := try(20, "203.0.113.10"); code == 429 {
+		t.Fatal("someone else was refused too")
 	}
 }
 
