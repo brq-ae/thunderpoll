@@ -28,7 +28,8 @@
     strict = timed[0]?.strict ?? false;
     unpicked = false;
   }
-  async function applyTimers() {
+  const applyTimers = () => history.wait(timers());
+  async function timers() {
     const ids = picked.filter((id) => timed.some((p) => p.id === id));
     unpicked = !ids.length;
     if (unpicked) return;
@@ -106,7 +107,8 @@
     return r;
   }
 
-  async function add(more: object = {}) {
+  const add = (more: object = {}) => history.wait(addNew(more));
+  async function addNew(more: object) {
     if (busy) return;
     busy = true;
     const { r, id } = await call({ do: 'add', question: '', options: [], ...more });
@@ -136,7 +138,8 @@
     );
   }
 
-  async function remove(p: Listed, at: number) {
+  const remove = (p: Listed, at: number) => history.wait(removing(p, at));
+  async function removing(p: Listed, at: number) {
     const first = await binned(p.id);
     if (first.r !== 'ok') return;
     let kept = first.kept;
@@ -180,9 +183,11 @@
       if (r === 'ok') focus(p.id);
       return r;
     };
-    act({ do: 'place', poll: p.id, at }).then((got) => {
-      if (got === 'ok') history.did({ done: () => t('redone'), undone: () => t('moveUndone'), undo: to(from), redo: to(at) }, true);
-    });
+    history.wait(
+      act({ do: 'place', poll: p.id, at }).then((got) => {
+        if (got === 'ok') history.did({ done: () => t('redone'), undone: () => t('moveUndone'), undo: to(from), redo: to(at) }, true);
+      }),
+    );
   }
 </script>
 

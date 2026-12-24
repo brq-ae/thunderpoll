@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { t } from '../i18n';
   import { Autosave } from './autosave.svelte';
+  import { history } from './history.svelte';
   import type { Act, Listed } from './live';
   import SaveStatus from './SaveStatus.svelte';
 
@@ -49,7 +50,7 @@
     if (!open && was && before) {
       const opened = before;
       before = undefined;
-      untrack(() => save.flush()).then(() => edited(opened));
+      history.wait(untrack(() => save.flush()).then(() => edited(opened)));
     }
     if (open && !was) {
       before = $state.snapshot(p) as Listed;

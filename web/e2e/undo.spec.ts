@@ -48,10 +48,17 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     await host.keyboard.press('ControlOrMeta+z');
     await expect(toast).toContainText(w.back(1));
     await expect(host.locator(`#poll-${two!.id}`)).toBeFocused();
-    expect(await order()).toEqual(first.polls.map((p) => p.id).filter((p) => p !== one!.id));
+    await expect.poll(order).toEqual(first.polls.map((p) => p.id).filter((p) => p !== one!.id));
     await host.keyboard.press('ControlOrMeta+z');
     await expect(toast).toContainText(w.back(1));
-    expect(await order()).toEqual(first.polls.map((p) => p.id));
+    await expect.poll(order).toEqual(first.polls.map((p) => p.id));
+
+    // Quick presses each count: two deletes, two fast presses, both back.
+    await press(host, `${w.remove}: ${one!.question}`);
+    await press(host, `${w.remove}: ${two!.question}`);
+    await host.keyboard.press('ControlOrMeta+z');
+    await host.keyboard.press('ControlOrMeta+z');
+    await expect.poll(order).toEqual(first.polls.map((p) => p.id));
 
     // Redo deletes it again; Undo on the message brings it back.
     await host.keyboard.press('ControlOrMeta+Shift+z');
@@ -59,7 +66,7 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     await toast.getByRole('button', { name: w.undo }).click();
     await expect(toast).toContainText(w.back(1));
     await expect(toast.getByRole('button', { name: w.redo })).toBeVisible();
-    expect(await order()).toEqual(first.polls.map((p) => p.id));
+    await expect.poll(order).toEqual(first.polls.map((p) => p.id));
 
     // An edit goes back to how the question was opened, in one step.
     await press(host, `${w.edit}: ${one!.question}`);
@@ -74,7 +81,7 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     await expect(toast).toContainText(w.changed);
     await toast.getByRole('button', { name: w.undo }).click();
     await expect(toast).toContainText(w.undone);
-    expect((await state()).polls[0]!.question).toBe(one!.question);
+    await expect.poll(async () => (await state()).polls[0]!.question).toBe(one!.question);
 
     // A change made on another device is never overwritten.
     await host.keyboard.press('ControlOrMeta+Shift+z');
@@ -82,7 +89,7 @@ for (const [locale, colorScheme] of [['en-GB', 'light'], ['ar-AE', 'dark']] as c
     await desk.request.post(`/host/events/${id}/do`, { data: { do: 'edit', poll: one!.id, question: 'From the other device', options: ['a', 'b'] } });
     await host.keyboard.press('ControlOrMeta+z');
     await expect(toast).toContainText(w.elsewhere);
-    expect((await state()).polls[0]!.question).toBe('From the other device');
+    await expect.poll(async () => (await state()).polls[0]!.question).toBe('From the other device');
 
     // Cancelling the helper link asks twice.
     await press(host, w.open);

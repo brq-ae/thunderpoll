@@ -15,7 +15,9 @@ export type Step = {
 const MOST = 50;
 let back: Step[] = [];
 let forward: Step[] = [];
-let busy = false;
+// Quick presses wait their turn, so three presses are three steps.
+let line: Promise<void> = Promise.resolve();
+const queue = (job: () => Promise<void>) => (line = line.then(job));
 
 // A restored question may come back under a new id; older steps follow it.
 const renamed = new Map<number, number>();
@@ -35,8 +37,13 @@ export const history = {
     forward = [];
     if (!quiet) toast.show(step.done(), history.undo);
   },
-  undo: () => run(back, forward, 'undo'),
-  redo: () => run(forward, back, 'redo'),
+  // An action still on its way counts: Undo waits for it, then takes it back.
+  wait<T>(job: Promise<T>): Promise<T> {
+    queue(() => job.then(() => undefined, () => undefined));
+    return job;
+  },
+  undo: () => queue(() => run(back, forward, 'undo')),
+  redo: () => queue(() => run(forward, back, 'redo')),
   // Ctrl+Z and Ctrl+Shift+Z (⌘ on a Mac), except while typing, where they
   // keep undoing the typing.
   keys(e: KeyboardEvent) {
@@ -50,12 +57,9 @@ export const history = {
 };
 
 async function run(from: Step[], to: Step[], way: 'undo' | 'redo') {
-  if (busy) return;
   const step = from.pop();
   if (!step) return toast.show(t(way === 'undo' ? 'nothingToUndo' : 'nothingToRedo'));
-  busy = true;
   const got = await step[way]().catch((): Result => 'offline');
-  busy = false;
   if (got === 'ok') {
     to.push(step);
     if (way === 'undo') toast.show(step.undone(), history.redo, t('redo'));
