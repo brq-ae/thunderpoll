@@ -3,13 +3,12 @@
 # the app has no port of its own outside.
 #   1. Point your domain at this server.
 #   2. Change the address on the next line.
-#   3. docker compose -f compose.caddy.yml up -d --build
+#   3. docker compose -f compose.caddy.yml up -d
 x-domain: &domain quiz.example.com
 
 services:
   app:
-    build: .
-    image: thunderpoll:dev
+    image: brqae/thunderpoll:latest
     restart: unless-stopped
     environment:
       DOMAIN: *domain

@@ -2,6 +2,11 @@
 
 Every release is listed here, newest first.
 
+## v0.15.1 "Ready to Go", 2026-12-24
+
+- Ready-made images on Docker Hub (`brqae/thunderpoll`) and GitHub (`ghcr.io/brq-ae/thunderpoll`), for ordinary and ARM servers, published with every release.
+- Installing is now: download one setup file, put in your address, start it. No building on your server, and updating is one command.
+
 ## v0.15.0 "Lightning Rod", 2026-12-23
 
 - Three ready-made setups: with Caddy on your own server (HTTPS by itself), through a Cloudflare Tunnel (no open port), or behind a proxy you already run. All of them lock the container down.

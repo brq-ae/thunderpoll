@@ -2,12 +2,11 @@
 # another machine. The app's port is open to your network, but the app answers
 # only the proxies named in TRUSTED_PROXIES and refuses everyone else.
 #   1. Change the address, and TRUSTED_PROXIES to your proxy's address.
-#   2. docker compose -f compose.proxy.yml up -d --build
+#   2. docker compose -f compose.proxy.yml up -d
 #   3. Point your proxy at port 12103 on this machine.
 services:
   app:
-    build: .
-    image: thunderpoll:dev
+    image: brqae/thunderpoll:latest
     restart: unless-stopped
     ports: ["12103:12103"]
     environment:

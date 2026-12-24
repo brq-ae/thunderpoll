@@ -16,7 +16,7 @@ DEV=true bin/thunderpoll     # then open http://localhost:12103/host#DEVE-LOPM-E
 
 ## Run it in Docker
 
-Choose the setup that fits, change the lines its first comments point to, and start it:
+Ready-made images for ordinary and ARM servers: [`brqae/thunderpoll`](https://hub.docker.com/r/brqae/thunderpoll) on Docker Hub, also at `ghcr.io/brq-ae/thunderpoll`. Choose the setup that fits, download it, change the lines its first comments point to, and start it:
 
 | Setup | For | Open to the internet |
 |---|---|---|
@@ -25,7 +25,10 @@ Choose the setup that fits, change the lines its first comments point to, and st
 | [`compose.proxy.yml`](compose.proxy.yml) | A proxy you already run, maybe on another machine | Port 12103, which answers only your proxy |
 
 ```sh
-docker compose -f compose.caddy.yml up -d --build
+mkdir thunderpoll && cd thunderpoll
+curl -fsSLO https://raw.githubusercontent.com/brq-ae/thunderpoll/main/compose.caddy.yml
+nano compose.caddy.yml       # your address
+docker compose -f compose.caddy.yml up -d
 ```
 
 The first time, the log shows a link. Open it to choose your username and password:
@@ -39,6 +42,14 @@ After that, sign in at `/host`. To let someone else run their own events, open *
 ```sh
 docker compose -f compose.caddy.yml exec app /thunderpoll reset-password YOUR-USERNAME
 ```
+
+To update to the newest version:
+
+```sh
+docker compose -f compose.caddy.yml pull && docker compose -f compose.caddy.yml up -d
+```
+
+To build it yourself from this repository instead, run `docker build -t brqae/thunderpoll:latest .` first.
 
 ### Keeping it safe
 

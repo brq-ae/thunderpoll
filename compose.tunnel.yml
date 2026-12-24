@@ -3,11 +3,10 @@
 #   1. In Cloudflare: Zero Trust > Networks > Tunnels > Create a tunnel.
 #      Copy its token, and add a public hostname pointing to http://app:12103
 #   2. Change the address and the token below.
-#   3. docker compose -f compose.tunnel.yml up -d --build
+#   3. docker compose -f compose.tunnel.yml up -d
 services:
   app:
-    build: .
-    image: thunderpoll:dev
+    image: brqae/thunderpoll:latest
     restart: unless-stopped
     environment:
       DOMAIN: quiz.example.com # your address
