@@ -2,6 +2,17 @@
 
 Every release is listed here, newest first.
 
+## v0.16.0 "Second Chance", 2026-12-24
+
+- Undo and Redo for preparing questions: deleting, adding, moving, editing and setting timers. Each press takes back one step, the last one first, so after deleting five questions you can bring back only the last one.
+- A deleted question comes back in its old place, from the bin, for a day.
+- Undoing an edit puts the question back as it was when you opened it. If another device changed it since, Undo says so and changes nothing.
+- Ctrl+Z (⌘Z on a Mac) and Ctrl+Shift+Z work outside text boxes; inside them they still undo typing.
+- The Undo message waits while the pointer or keyboard is on its button.
+- After a delete or an undo, keyboard and screen reader users stay in the list, and the result is read out.
+- Cancelling the helper link asks for a second press.
+- The privacy page says how long a deleted event or question can be brought back.
+
 ## v0.15.1 "Ready to Go", 2026-12-24
 
 - Ready-made images on Docker Hub (`brqae/thunderpoll`) and GitHub (`ghcr.io/brq-ae/thunderpoll`), for ordinary and ARM servers, published with every release.

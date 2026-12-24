@@ -102,6 +102,10 @@ type order struct {
 	// For setting many timers at once; a missing strict keeps each one's own.
 	Polls     []int64
 	StrictSet *bool `json:"strictSet"`
+	// For Undo: an edit only applies to this version of the question, and a
+	// deleted question comes back from the bin.
+	Expect string
+	Bin    int64
 }
 
 // read decodes a request from the host's pages, or answers it with an error.
@@ -126,6 +130,7 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 		place = *o.At
 	}
 	var err error
+	var id int64 // a question added, restored or deleted, for Undo
 	switch o.Do {
 	case "open":
 		err = e.OpenUp(ctx)
@@ -188,11 +193,13 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 			refuse(w, http.StatusBadRequest, "addProblem")
 			return
 		}
+		if o.Do == "edit" {
+			err = e.ChangePoll(ctx, p.ID, o.Expect, func() error { return a.st.SavePoll(ctx, e.ID(), p) })
+			break
+		}
 		err = e.Change(ctx, func() error {
-			if o.Do == "edit" {
-				return a.st.SavePoll(ctx, e.ID(), p)
-			}
-			return a.st.AddPoll(ctx, e.ID(), p, place)
+			id, err = a.st.AddPoll(ctx, e.ID(), p, place)
+			return err
 		})
 	case "timers":
 		if o.Seconds != 0 && (o.Seconds < 5 || o.Seconds > 300) {
@@ -208,7 +215,15 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 		}
 		err = e.Change(ctx, func() error { return a.st.MoreTime(ctx, e.ID(), o.Poll, o.Seconds) })
 	case "remove":
-		err = e.Change(ctx, func() error { return a.st.DeletePoll(ctx, e.ID(), o.Poll) })
+		err = e.ChangePoll(ctx, o.Poll, o.Expect, func() error {
+			id, err = a.st.DeletePoll(ctx, e.ID(), o.Poll)
+			return err
+		})
+	case "restore":
+		err = e.Change(ctx, func() error {
+			id, err = a.st.RestorePoll(ctx, e.ID(), o.Bin)
+			return err
+		})
 	case "place":
 		err = e.Change(ctx, func() error { return a.st.PlacePoll(ctx, e.ID(), o.Poll, place) })
 	default:
@@ -219,7 +234,7 @@ func (a *app) act(w http.ResponseWriter, r *http.Request, e *live.Event) {
 		fail(w, err)
 		return
 	}
-	reply(w, `{"state":`+e.State(live.Host)+`}`)
+	reply(w, `{"state":`+e.State(live.Host)+`,"id":`+strconv.FormatInt(id, 10)+`}`)
 }
 
 // poll reads a question as far as it is written. Unfinished ones are kept, so

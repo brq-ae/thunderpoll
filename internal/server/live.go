@@ -278,6 +278,8 @@ func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		http.Error(w, "not found", http.StatusNotFound)
+	case errors.Is(err, live.ErrChanged):
+		refuse(w, http.StatusConflict, "changedElsewhere")
 	case errors.Is(err, live.ErrNotNow):
 		http.Error(w, "not possible right now", http.StatusConflict)
 	case errors.Is(err, live.ErrTooLong):
@@ -308,6 +310,8 @@ func (a *app) ask(w http.ResponseWriter, r *http.Request, e *live.Event, who []b
 	switch {
 	case errors.Is(err, live.ErrTooMany):
 		refuse(w, http.StatusTooManyRequests, "tooManyQuestions")
+	case errors.Is(err, live.ErrChanged):
+		refuse(w, http.StatusConflict, "changedElsewhere")
 	case errors.Is(err, live.ErrNotNow):
 		refuse(w, http.StatusConflict, "questionsClosed")
 	case err != nil:

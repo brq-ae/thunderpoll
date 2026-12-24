@@ -11,7 +11,12 @@
 
 <div role="status">
   {#if toast.now}
-    <p>{toast.now.text}{#if toast.now.undo}<button onclick={undo}>{t('undo')}</button>{/if}</p>
+    <p>
+      {toast.now.text}
+      {#if toast.now.undo}
+        <button onclick={undo} onpointerenter={() => toast.hold(true)} onpointerleave={() => toast.hold(false)} onfocus={() => toast.hold(true)} onblur={() => toast.hold(false)}>{toast.now.label ?? t('undo')}</button>
+      {/if}
+    </p>
   {/if}
 </div>
 
@@ -21,6 +26,7 @@
     position: fixed;
     inset-block-end: 1.25rem;
     inset-inline: 0;
+    z-index: 10;
     display: flex;
     align-items: center;
     gap: 0.75rem;
@@ -35,6 +41,7 @@
   }
   button {
     pointer-events: auto;
+    flex: none;
     background: #2d2a68;
     color: #fff;
   }

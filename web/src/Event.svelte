@@ -12,7 +12,7 @@
   import QuestionsHost from './lib/QuestionsHost.svelte';
   import QuickAsk from './lib/QuickAsk.svelte';
   import JoinControls from './lib/JoinControls.svelte';
-  import { follow, type State } from './lib/live';
+  import { follow, type Reply, type State } from './lib/live';
   import Questions from './lib/Questions.svelte';
   import SaveStatus from './lib/SaveStatus.svelte';
   import TimeBar from './lib/TimeBar.svelte';
@@ -62,23 +62,28 @@
 
   // One request at a time, in the order they were made.
   let line: Promise<unknown> = Promise.resolve();
-  function act(order: object): Promise<Outcome> {
-    const mine = line.then(() => send(JSON.stringify(order)));
+  function act(order: object, got?: (reply: Reply) => void): Promise<Outcome> {
+    const mine = line.then(() => send(JSON.stringify(order), got));
     line = mine;
     return mine;
   }
 
-  async function send(body: string): Promise<Outcome> {
+  async function send(body: string, got?: (reply: Reply) => void): Promise<Outcome> {
     problem = '';
     try {
       const res = await fetch(`/host/events/${id}/do`, { method: 'POST', body, signal: AbortSignal.timeout(12_000) });
       if (res.ok) {
-        apply((await res.json()).state);
+        const reply = await res.json();
+        apply(reply.state);
+        got?.({ id: reply.id });
         return 'ok';
       }
       if (res.status === 401 || res.status === 404) problem = 'signInFirst';
       // "Not possible now" means something else just changed; the page shows it.
-      if (res.status < 500 && res.status !== 429) return 'refused';
+      if (res.status < 500 && res.status !== 429) {
+        got?.({ problem: (await res.text().catch(() => '')).trim() });
+        return 'refused';
+      }
     } catch {
       // no connection
     }

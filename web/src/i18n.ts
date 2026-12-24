@@ -86,6 +86,21 @@ const en = {
   makeCopy: 'Make a copy',
   remove: 'Delete',
   undo: 'Undo',
+  redo: 'Redo',
+  questionDeleted: 'Question {n} deleted.',
+  questionChanged: 'Question {n} changed.',
+  questionBack: 'Question {n} restored.',
+  changeUndone: 'Change to question {n} undone.',
+  addUndone: 'New question taken away.',
+  moveUndone: 'Question moved back.',
+  timersUndone: 'Timers put back.',
+  redone: 'Done again.',
+  nothingToUndo: 'Nothing to undo.',
+  nothingToRedo: 'Nothing to redo.',
+  changedElsewhere: "Can't undo: this question was changed on another device.",
+  cannotUndo: "Can't undo this any more.",
+  cancelHelperSure: 'Press again to cancel',
+  cancelHelperHelp: 'The helper loses access at once. A new link would be a different one.',
   eventDeleted: 'Event deleted.',
   eventCopied: 'Copy made.',
   firstEvent: 'Create your first event',
@@ -497,6 +512,21 @@ const ar: Record<Text, string> = {
   makeCopy: 'إنشاء نسخة',
   remove: 'حذف',
   undo: 'تراجع',
+  redo: 'إعادة',
+  questionDeleted: 'تم حذف السؤال {n}.',
+  questionChanged: 'تم تعديل السؤال {n}.',
+  questionBack: 'تمت استعادة السؤال {n}.',
+  changeUndone: 'تم التراجع عن تعديل السؤال {n}.',
+  addUndone: 'تمت إزالة السؤال الجديد.',
+  moveUndone: 'أُعيد السؤال إلى مكانه.',
+  timersUndone: 'أُعيدت المؤقتات كما كانت.',
+  redone: 'تمت الإعادة.',
+  nothingToUndo: 'لا يوجد ما يمكن التراجع عنه.',
+  nothingToRedo: 'لا يوجد ما يمكن إعادته.',
+  changedElsewhere: 'لا يمكن التراجع: عُدّل هذا السؤال على جهاز آخر.',
+  cannotUndo: 'لم يعد التراجع عن هذا ممكنًا.',
+  cancelHelperSure: 'اضغط مجددًا للإلغاء',
+  cancelHelperHelp: 'يفقد المساعد الوصول فورًا. وأي رابط جديد سيكون مختلفًا.',
   eventDeleted: 'تم حذف الفعالية.',
   eventCopied: 'تم إنشاء نسخة.',
   firstEvent: 'إنشاء أول فعالية',
@@ -821,7 +851,7 @@ export const language: Language = document.documentElement.lang === 'ar' ? 'ar' 
 export const other: Language = language === 'ar' ? 'en' : 'ar';
 
 const words = language === 'ar' ? ar : en;
-export const t = (key: Text): string => words[key];
+export const t = (key: Text, n?: number | string): string => (n === undefined ? words[key] : words[key].replace('{n}', String(n)));
 export const known = (key: string): key is Text => Object.hasOwn(en, key);
 
 const days = new Intl.DateTimeFormat(language === 'ar' ? 'ar-AE-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long' });

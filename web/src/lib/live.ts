@@ -28,9 +28,11 @@ export type Given = { text: string; n: number };
 export type Word = { text: string; n: number; hidden?: boolean; held?: boolean };
 export type Asked = { id: number; text: string; name?: string; likes: number; state?: 'waiting' | 'live' | 'hidden'; held?: boolean; suggested?: boolean };
 export type Phase = 'soon' | 'ended' | 'waiting' | 'reading' | 'open' | 'closing' | 'shown' | 'hidden';
-export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean; kind?: Kind; correct: number; seconds?: number; strict?: boolean; low?: string; high?: string };
+export type Listed = { id: number; question: string; phase: 'ready' | 'open' | 'shown' | 'hidden'; live: boolean; options: string[]; complete: boolean; kind?: Kind; correct: number; seconds?: number; strict?: boolean; low?: string; high?: string; ver: string };
 // Asks the server to do something to the event.
-export type Act = (order: object) => Promise<Outcome>;
+// got hears the id of a question added, deleted or restored, or why it was refused.
+export type Reply = { id?: number; problem?: string };
+export type Act = (order: object, got?: (reply: Reply) => void) => Promise<Outcome>;
 export type State = {
   v: number;
   now?: number;

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { t } from '../i18n';
-  import type { Act, Kind, Listed } from './live';
+  import { history, moved, now, type Result } from './history.svelte';
+  import type { Act, Kind, Listed, Reply } from './live';
   import QuestionCard from './QuestionCard.svelte';
-  import { toast } from './toast.svelte';
 
   type Props = { polls: Listed[]; act: Act; live?: boolean; running?: boolean; current?: number; next?: number; start?: (poll: number) => void };
   let { polls, act, live = false, running = false, current, next, start }: Props = $props();
@@ -31,9 +32,26 @@
     const ids = picked.filter((id) => timed.some((p) => p.id === id));
     unpicked = !ids.length;
     if (unpicked) return;
-    if ((await act({ do: 'timers', polls: ids, seconds, strictSet: strict })) !== 'ok') return;
+    const was = timed.filter((p) => ids.includes(p.id)).map((p) => ({ id: p.id, seconds: p.seconds ?? 30, strict: !!p.strict }));
+    const redo = () => call({ do: 'timers', polls: was.map((p) => now(p.id)), seconds, strictSet: strict });
+    if ((await redo()).r !== 'ok') return;
     timing = false;
-    toast.show(t('timersChanged'));
+    history.did({
+      done: () => t('timersChanged'),
+      undone: () => t('timersUndone'),
+      // Each question gets back its own time, a group at a time.
+      async undo() {
+        const groups = new Map<string, typeof was>();
+        for (const p of was) groups.set(`${p.seconds} ${p.strict}`, [...(groups.get(`${p.seconds} ${p.strict}`) ?? []), p]);
+        let worst: Result = 'ok';
+        for (const list of groups.values()) {
+          const { r } = await call({ do: 'timers', polls: list.map((p) => now(p.id)), seconds: list[0]!.seconds, strictSet: list[0]!.strict });
+          if (r !== 'ok') worst = r;
+        }
+        return worst;
+      },
+      redo: async () => (await redo()).r,
+    });
   }
 
   // Only questions that were not asked yet can change places.
@@ -51,23 +69,124 @@
     if (first) await act({ do: 'add', kind: 'podium' });
   }
 
+  // Asks the server, and says what came of it in the words Undo needs.
+  async function call(order: object): Promise<{ r: Result; id: number }> {
+    let reply: Reply = {};
+    const got = await act(order, (x) => (reply = x));
+    const r: Result = got === 'ok' ? 'ok' : got === 'offline' ? 'offline' : reply.problem === 'changedElsewhere' ? 'changed' : 'refused';
+    return { r, id: reply.id ?? 0 };
+  }
+  const find = (id: number) => polls.find((p) => p.id === now(id));
+  const place = (id: number) => polls.findIndex((p) => p.id === now(id)) + 1;
+  // Everything the host wrote, to put a question back as it was.
+  const words = (p: Listed) => ({ question: p.question, options: p.options, live: p.live, kind: p.kind, correct: p.correct, seconds: p.seconds, strict: p.strict, points: p.options.length, low: p.low, high: p.high });
+
+  // Keyboard and screen reader users stay where they were.
+  async function focus(id: number) {
+    await tick();
+    document.getElementById(`poll-${now(id)}`)?.focus();
+  }
+  async function focusNear(at: number) {
+    await tick();
+    const p = polls[Math.min(at, polls.length - 1)];
+    (p ? document.getElementById(`poll-${p.id}`) : document.querySelector<HTMLElement>('.adds button'))?.focus();
+  }
+
+  // Deleting, restoring and deleting again, as often as Undo and Redo ask.
+  async function binned(id: number) {
+    const { r, id: kept } = await call({ do: 'remove', poll: now(id) });
+    return { r, kept };
+  }
+  async function unbinned(id: number, kept: number) {
+    const { r, id: back } = await call({ do: 'restore', bin: kept });
+    if (r === 'ok') {
+      moved(id, back);
+      focus(back);
+    }
+    return r;
+  }
+
   async function add(more: object = {}) {
     if (busy) return;
     busy = true;
-    const before = new Set(polls.map((p) => p.id));
-    if ((await act({ do: 'add', question: '', options: [], ...more })) === 'ok') open = polls.find((p) => !before.has(p.id))?.id ?? 0;
+    const { r, id } = await call({ do: 'add', question: '', options: [], ...more });
     busy = false;
+    if (r !== 'ok' || !id) return;
+    open = id;
+    let kept = 0;
+    // Undo takes away a new question only while it is still as new.
+    let ver = find(id)?.ver ?? '';
+    history.did(
+      {
+        done: () => t('redone'),
+        undone: () => t('addUndone'),
+        async undo() {
+          const at = place(id) - 1;
+          const { r, id: got } = await call({ do: 'remove', poll: now(id), expect: ver });
+          if (r === 'ok') ((kept = got), focusNear(at));
+          return r;
+        },
+        async redo() {
+          const r = await unbinned(id, kept);
+          ver = find(id)?.ver ?? ver;
+          return r;
+        },
+      },
+      true,
+    );
   }
 
   async function remove(p: Listed, at: number) {
-    if ((await act({ do: 'remove', poll: p.id })) !== 'ok') return;
-    toast.show(t('questionRemoved'), () => act({ do: 'add', question: p.question, options: p.options, live: p.live, kind: p.kind, correct: p.correct, seconds: p.seconds, strict: p.strict, points: p.options.length, low: p.low, high: p.high, at }));
+    const first = await binned(p.id);
+    if (first.r !== 'ok') return;
+    let kept = first.kept;
+    focusNear(at);
+    const n = at + 1;
+    history.did({
+      done: () => t('questionDeleted', n),
+      undone: () => t('questionBack', place(p.id)),
+      undo: () => unbinned(p.id, kept),
+      async redo() {
+        const at = place(p.id) - 1;
+        const got = await binned(p.id);
+        if (got.r === 'ok') ((kept = got.kept), focusNear(at));
+        return got.r;
+      },
+    });
+  }
+
+  // A question was closed after editing: one step back to how it was opened.
+  function edited(before: Listed) {
+    const after = find(before.id);
+    if (!after || after.ver === before.ver) return;
+    const n = place(before.id);
+    let ver = after.ver;
+    const put = (p: Listed) => async () => {
+      const { r } = await call({ do: 'edit', poll: now(p.id), ...words(p), expect: ver });
+      if (r === 'ok') {
+        ver = find(p.id)?.ver ?? '';
+        focus(p.id);
+      }
+      return r;
+    };
+    history.did({ done: () => t('questionChanged', place(before.id) || n), undone: () => t('changeUndone', place(before.id) || n), undo: put(before), redo: put(after) });
   }
 
   function move(p: Listed, at: number) {
-    if (at >= firstReady && at < polls.length) act({ do: 'place', poll: p.id, at });
+    const from = polls.indexOf(p);
+    if (at < firstReady || at >= polls.length) return;
+    const to = (where: number) => async () => {
+      const { r } = await call({ do: 'place', poll: now(p.id), at: where });
+      if (r === 'ok') focus(p.id);
+      return r;
+    };
+    act({ do: 'place', poll: p.id, at }).then((got) => {
+      if (got === 'ok') history.did({ done: () => t('redone'), undone: () => t('moveUndone'), undo: to(from), redo: to(at) }, true);
+    });
   }
 </script>
+
+<svelte:window onkeydown={history.keys} />
 
 <section aria-label={t('questions')}>
   <h2>{t('questions')}</h2>
@@ -75,9 +194,9 @@
     <ol>
       {#each polls as p, i (p.id)}
         {#if p.phase === 'ready'}
-          <QuestionCard {p} {act} number={i + 1} first={i === firstReady} last={i === polls.length - 1} open={open === p.id} toggle={() => (open = open === p.id ? 0 : p.id)} move={(by) => move(p, i + by)} remove={() => remove(p, i)} {running} up={p.id === next} start={live && !running && start && p.complete && p.id !== next ? () => start(p.id) : undefined} />
+          <QuestionCard {p} {act} number={i + 1} first={i === firstReady} last={i === polls.length - 1} open={open === p.id} toggle={() => (open = open === p.id ? 0 : p.id)} move={(by) => move(p, i + by)} remove={() => remove(p, i)} {edited} {running} up={p.id === next} start={live && !running && start && p.complete && p.id !== next ? () => start(p.id) : undefined} />
         {:else}
-          <li class={{ onair: p.id === current }}><strong><span class="quiet">{i + 1}.</span> <span dir="auto">{label(p)}</span></strong> {#if p.id === current}<span class="tag">{t('now')}</span>{:else}<span class="quiet small">{p.phase === 'open' ? t('openNow') : t('asked')}</span>{/if}</li>
+          <li id="poll-{p.id}" tabindex="-1" class={{ onair: p.id === current }}><strong><span class="quiet">{i + 1}.</span> <span dir="auto">{label(p)}</span></strong> {#if p.id === current}<span class="tag">{t('now')}</span>{:else}<span class="quiet small">{p.phase === 'open' ? t('openNow') : t('asked')}</span>{/if}</li>
         {/if}
       {/each}
     </ol>

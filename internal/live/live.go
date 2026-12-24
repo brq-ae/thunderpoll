@@ -19,6 +19,9 @@ import (
 // ErrNotNow means the action does not fit the current moment.
 var ErrNotNow = errors.New("that is not possible right now")
 
+// ErrChanged means another device changed the question since this one saw it.
+var ErrChanged = errors.New("changed on another device")
+
 type Role int
 
 const (
@@ -202,6 +205,9 @@ func (m *Manager) tidy(ctx context.Context, now time.Time) error {
 	if err := m.st.Purge(ctx, now.Add(-time.Hour)); err != nil {
 		return err
 	}
+	if err := m.st.EmptyBin(ctx, now.Add(-store.KeepDeleted)); err != nil {
+		return err
+	}
 	if err := m.st.Forget(ctx, now.Add(-store.ReopenFor), now.Add(-keepNames)); err != nil {
 		return err
 	}
@@ -316,6 +322,8 @@ type listed struct {
 	Strict   bool     `json:"strict,omitempty"`
 	Low      string   `json:"low,omitempty"`
 	High     string   `json:"high,omitempty"`
+	// Ver changes whenever the question does, so Undo can tell.
+	Ver string `json:"ver"`
 }
 
 // State is what a device draws. Phones never receive results early: the fields
@@ -543,7 +551,7 @@ func (e *Event) publish(ctx context.Context) error {
 		host.Top = e.top(5, true)
 	}
 	for _, p := range e.data.Polls {
-		l := listed{ID: p.ID, Question: p.Question, Phase: p.Phase, Live: p.Live, Options: []string{}, Complete: p.Complete(), Correct: -1}
+		l := listed{ID: p.ID, Question: p.Question, Phase: p.Phase, Live: p.Live, Options: []string{}, Complete: p.Complete(), Correct: -1, Ver: p.Version()}
 		for i, o := range p.Options {
 			l.Options = append(l.Options, o.Label)
 			if o.Correct {
@@ -880,6 +888,21 @@ func (e *Event) UndoStart(ctx context.Context, id int64) error {
 func (e *Event) Change(ctx context.Context, edit func() error) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.change(ctx, edit)
+}
+
+// ChangePoll is Change for one question, only while it is still the version
+// the host last saw, unless expect is empty.
+func (e *Event) ChangePoll(ctx context.Context, id int64, expect string, edit func() error) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if expect != "" {
+		if p := e.find(id); p == nil {
+			return ErrNotNow
+		} else if p.Version() != expect {
+			return ErrChanged
+		}
+	}
 	return e.change(ctx, edit)
 }
 

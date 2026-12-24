@@ -5,8 +5,8 @@
   import type { Act, Listed } from './live';
   import SaveStatus from './SaveStatus.svelte';
 
-  type Props = { p: Listed; number: number; first: boolean; last: boolean; act: Act; open: boolean; toggle: () => void; move: (by: number) => void; remove: () => void; running?: boolean; up?: boolean; start?: () => void };
-  let { p, number, first, last, act, open, toggle, move, remove, running = false, up = false, start }: Props = $props();
+  type Props = { p: Listed; number: number; first: boolean; last: boolean; act: Act; open: boolean; toggle: () => void; move: (by: number) => void; remove: () => void; edited: (before: Listed) => void; running?: boolean; up?: boolean; start?: () => void };
+  let { p, number, first, last, act, open, toggle, move, remove, edited, running = false, up = false, start }: Props = $props();
   // Starting out of turn asks once, so a slip never starts the wrong question.
   let sure = $state(false);
   function go() {
@@ -40,10 +40,19 @@
   const board = $derived(p.kind === 'board' || p.kind === 'podium');
   const name = $derived(p.question || t(p.kind === 'podium' ? 'podium' : p.kind === 'board' ? 'leaderboard' : 'noQuestion'));
   let was = false;
+  let before: Listed | undefined;
 
   // Take the saved words when opening; while open, what is typed here wins.
+  // Closing tells the list what changed, once the last words are saved, so
+  // one Undo puts the question back as it was opened.
   $effect.pre(() => {
+    if (!open && was && before) {
+      const opened = before;
+      before = undefined;
+      untrack(() => save.flush()).then(() => edited(opened));
+    }
     if (open && !was) {
+      before = $state.snapshot(p) as Listed;
       question = p.question;
       options = lines(p.options);
       live = p.live;
@@ -81,7 +90,7 @@
   });
 </script>
 
-<li class={{ up }}>
+<li id="poll-{p.id}" tabindex="-1" class={{ up }}>
   {#if open && !board}
     <div class="form" onfocusout={save.flush}>
       <label for="q{p.id}">{t('question')} {number}</label>

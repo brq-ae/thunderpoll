@@ -25,6 +25,7 @@
       <p>الأسئلة التي ترسلها إلى المضيف مجهولة المصدر ما لم تضف اسمك. يراها كل من في الفعالية بعد الموافقة عليها، ويمكن للمضيف عرض أحدها على الشاشة الكبيرة. عند انتهاء الفعالية، لا يبقى أي ربط بين السؤال وهاتفك، ويبقى مع النتائج مع عدد الإعجابات. ويُحذف الاسم المضاف إلى السؤال بعد 30 يومًا.</p>
       <h2>إذا كنت مضيفًا</h2>
       <p>نحتفظ باسم المستخدم، ونسخة مشفّرة من كلمة المرور لا يمكن قراءتها، وفعالياتك ونتائجها. تُبقيك ملفات تعريف الارتباط مسجّل الدخول وتتعرّف على جهازك. لحذف حسابك، تواصل معنا.</p>
+      <p>يمكنك استعادة الفعالية المحذوفة خلال ساعة، وبعدها تُحذف هي ونتائجها نهائيًا. ويمكن استعادة السؤال المحذوف خلال يوم واحد.</p>
       <h2>من المهم أن تعرف</h2>
       <p>الإجابات ليست مجهولة المصدر تمامًا. أثناء الفعالية، يستطيع من يدير الخادم ربط الإجابات بجهاز معيّن. وتُحذف النسخ الاحتياطية التي ينشئها التطبيق بعد 30 يومًا.</p>
       <p>لا نبيع البيانات، ولا نعرض إعلانات، ولا نتتبّعك. إذا غيّرت اللغة، يتذكّر ملف تعريف ارتباط اختيارك.</p>
@@ -39,6 +40,7 @@
       <p>Questions you send to the host are anonymous unless you add your name. Everyone in the event can see them once they are approved, and the host can show one on the big screen. When the event ends, a question is no longer linked to your phone; it stays with the results, with the number of likes. A name added to a question is deleted after 30 days.</p>
       <h2>If you're a host</h2>
       <p>We keep your username, a scrambled copy of your password, your events and their results. Cookies keep you signed in and recognise your device. To have your account deleted, contact us.</p>
+      <p>A deleted event can be brought back for an hour; after that, it and its results are gone for good. A deleted question can be brought back for a day.</p>
       <h2>Good to know</h2>
       <p>This isn't completely anonymous. While an event is running, whoever runs the server could connect answers to a device. Backup copies made by the app are deleted after 30 days.</p>
       <p>We don't sell data, show ads or track you. If you change the language, a cookie remembers your choice.</p>

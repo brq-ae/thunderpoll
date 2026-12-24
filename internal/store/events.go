@@ -240,17 +240,14 @@ func (s *Store) Rename(ctx context.Context, event int64, title, lang string) err
 
 // AddPoll puts a question at a place in the list, counted from 0, or last if
 // at is negative.
-func (s *Store) AddPoll(ctx context.Context, event int64, p Poll, at int) error {
-	return s.edit(ctx, event, func(tx *sql.Tx) error {
-		if err := addPoll(ctx, tx, event, p); err != nil || at < 0 {
-			return err
-		}
-		var id int64
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM polls WHERE event_id = ? ORDER BY position DESC LIMIT 1", event).Scan(&id); err != nil {
+func (s *Store) AddPoll(ctx context.Context, event int64, p Poll, at int) (id int64, err error) {
+	err = s.edit(ctx, event, func(tx *sql.Tx) error {
+		if id, err = insertPoll(ctx, tx, event, 0, p); err != nil || at < 0 {
 			return err
 		}
 		return place(ctx, tx, event, id, at)
 	})
+	return id, err
 }
 
 // AddPolls puts questions at the end of an event that has not started, all or
@@ -333,12 +330,6 @@ func (s *Store) TidyEvent(ctx context.Context, event int64, untitled []string) e
 	return one(s.db.ExecContext(ctx, `UPDATE events SET deleted_at = ?1 WHERE id = ?2 AND state = 'draft' AND deleted_at = 0
 		AND rehearses IS NULL AND title IN (SELECT value FROM json_each(?3))
 		AND NOT EXISTS (SELECT 1 FROM polls WHERE event_id = ?2)`, time.Now().Unix(), event, string(names)))
-}
-
-func (s *Store) DeletePoll(ctx context.Context, event, poll int64) error {
-	return s.edit(ctx, event, func(tx *sql.Tx) error {
-		return one(tx.ExecContext(ctx, "DELETE FROM polls WHERE id = ? AND event_id = ? AND phase = 'ready'", poll, event))
-	})
 }
 
 func (s *Store) PlacePoll(ctx context.Context, event, poll int64, at int) error {
@@ -484,16 +475,21 @@ func (s *Store) ids(ctx context.Context, query string, args ...any) ([]int64, er
 }
 
 func addPoll(ctx context.Context, tx *sql.Tx, event int64, p Poll) error {
-	res, err := tx.ExecContext(ctx, `INSERT INTO polls (event_id, position, question, live, kind, seconds, strict, low, high)
-		SELECT ?1, coalesce(max(position), 0) + 1, ?2, ?3, coalesce(nullif(?4, ''), 'choice'), ?5, ?6, ?7, ?8 FROM polls WHERE event_id = ?1`, event, p.Question, p.Live, p.Kind, p.Seconds, p.Strict, p.Low, p.High)
+	_, err := insertPoll(ctx, tx, event, 0, p)
+	return err
+}
+
+// insertPoll puts a question last, under the given id, or a new one with 0.
+func insertPoll(ctx context.Context, tx *sql.Tx, event, id int64, p Poll) (int64, error) {
+	res, err := tx.ExecContext(ctx, `INSERT INTO polls (id, event_id, position, question, live, kind, seconds, strict, low, high)
+		SELECT nullif(?9, 0), ?1, coalesce(max(position), 0) + 1, ?2, ?3, coalesce(nullif(?4, ''), 'choice'), ?5, ?6, ?7, ?8 FROM polls WHERE event_id = ?1`, event, p.Question, p.Live, p.Kind, p.Seconds, p.Strict, p.Low, p.High, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
+	if id, err = res.LastInsertId(); err != nil {
+		return 0, err
 	}
-	return addOptions(ctx, tx, id, p.Options)
+	return id, addOptions(ctx, tx, id, p.Options)
 }
 
 func addOptions(ctx context.Context, tx *sql.Tx, poll int64, options []Option) error {

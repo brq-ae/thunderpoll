@@ -9,6 +9,18 @@
   const link = $derived(s.helper ? `${site}/help#${s.helper}` : '');
   // Folded to one line until the host opens it, so the controls stay near.
   let open = $state(false);
+  // Cancelling the helper link cuts the helper off at once, and a new link is a
+  // different one, so it asks for a second press.
+  let sure = $state(false);
+  function cancel() {
+    if (!sure) {
+      sure = true;
+      setTimeout(() => (sure = false), 5000);
+      return;
+    }
+    sure = false;
+    act({ do: 'noHelper' });
+  }
   const waiting = $derived((s.questions ?? []).filter((q) => q.state === 'waiting').length);
   const shown = $derived((s.questions ?? []).filter((q) => q.state === 'live').length);
   const summary = $derived(!s.qa ? t('qaOff') : [`${t(s.qa === 'open' ? 'openToAll' : 'approveFirst')}`, waiting ? `${waiting} ${t('qaNew')}` : '', `${shown} ${t('qaShown')}`].filter(Boolean).join(' · '));
@@ -54,8 +66,9 @@
         <p class="link" dir="ltr">{link}</p>
         <div class="row">
           <button onclick={copy}>{copied ? `✓ ${t('copied')}` : t('copyHelper')}</button>
-          <button onclick={() => act({ do: 'noHelper' })}>{t('cancelHelper')}</button>
+          <button class={{ danger: sure }} onclick={cancel}>{t(sure ? 'cancelHelperSure' : 'cancelHelper')}</button>
         </div>
+        {#if sure}<p class="problem" role="alert">{t('cancelHelperHelp')}</p>{/if}
       {:else}
         <p class="quiet">{t('helperHelp')}</p>
         <button onclick={() => act({ do: 'helper' })}>{t('makeHelper')}</button>
@@ -115,5 +128,8 @@
   .link {
     font-size: 0.875rem;
     overflow-wrap: anywhere;
+  }
+  .danger {
+    color: var(--no);
   }
 </style>
