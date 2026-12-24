@@ -1,8 +1,14 @@
 # Thunderpoll
 
-Live polls, quizzes and questions for any audience, on your own server. English and Arabic.
+**Every voice, in a flash.** Live polls, quizzes and questions for any audience, on your own server. English and Arabic.
+
+![The big screen shows live results while a phone shows the answer just sent](docs/images/hero-en.png)
 
 **Early development.** You can prepare, rehearse and run events with live polls, scales, word clouds, open text, quizzes and audience questions: write events with any AI from your own material, phones join by QR code or number, the host runs the questions, and a big screen shows them.
+
+| Running an event | A word cloud from the room | In Arabic |
+|---|---|---|
+| ![The host's controls during a question: who is here, who answered, and the next step](docs/images/host-live.png) | ![A word cloud on the big screen, the most common word largest](docs/images/word-cloud.png) | ![The same poll in Arabic, right to left, on the big screen and a phone](docs/images/hero-ar.png) |
 
 ## Build and check
 

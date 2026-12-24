@@ -2,6 +2,8 @@
 
 **Every voice, in a flash.** Live polls, quizzes and audience questions for any audience, on your own server. English and Arabic.
 
+![The big screen shows live results while a phone shows the answer just sent](https://raw.githubusercontent.com/brq-ae/thunderpoll/main/docs/images/hero-en.png)
+
 Polls, scales, word clouds, open text, quizzes with a leaderboard and audience questions. Write events with any AI from your own material; phones join by QR code or number; the host runs the questions and a big screen shows them. Everything stays on your server.
 
 ## Start
