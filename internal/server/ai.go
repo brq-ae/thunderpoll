@@ -452,7 +452,8 @@ func (a *app) aiCopy(w http.ResponseWriter, r *http.Request, e *live.Event) {
 
 var aiExample = aiEvent{Thunderpoll: aiVersion, Title: "Staying safe online", Language: "en", Questions: []aiQuestion{
 	{Type: "poll", Question: "How often do you change your passwords?", Answers: []string{"Every few months", "Once a year", "Only when asked", "Never"}},
-	{Type: "quiz", Question: "Which of these is the strongest password?", Answers: []string{"Password123", "Summer2024!", "correct horse battery staple", "qwerty"}, Correct: json.RawMessage(`"correct horse battery staple"`), Seconds: 30},
+	// The right answer is neither the longest nor the first, as the rules ask.
+	{Type: "quiz", Question: "What best protects an account if its password leaks?", Answers: []string{"A longer password", "Two-step sign-in", "A security question", "Changing it monthly"}, Correct: json.RawMessage(`"Two-step sign-in"`), Seconds: 30},
 	{Type: "typed", Question: "What do we call an email that tricks you into giving away your password?", Accepted: []string{"phishing", "a phishing email"}, Seconds: 45},
 	{Type: "leaderboard"},
 	{Type: "scale", Question: "How confident do you feel about spotting a fake email?", Points: 5, Low: "Not at all", High: "Very confident"},
@@ -491,6 +492,11 @@ STRICT RULES FOR THE EVENT
 QUESTION TYPES
 - "poll": an opinion question with no right answer. "answers": 2 to 6 answers. Optional "liveResults": true shows the results while people vote.
 - "quiz": one right answer. "answers": 2 to 6 answers. "correct": the exact text of the right answer, copied from "answers". "seconds": time to answer, 5 to 300 (30 suits most questions). Optional "strict": true stops answers when the time is up.
+  Fair quiz answers, so nobody can guess without knowing:
+  * Make all answers to one question about the same length, with the same level of detail and the same style. The right answer must never stand out as the longest, the most precise, the only one with a qualifier such as "usually", or the only one that repeats words from the question.
+  * Every wrong answer must sound believable to someone who does not know. No joke answers, and no "all of the above" or "none of the above".
+  * Spread the right answer over different places: across the quiz, it should be first, second, third and so on about equally often, in no pattern.
+  * Before writing the event, check every quiz question against these points and rewrite any that fail.
 - "typed": people type a short answer, up to 60 characters. "accepted": 1 to 6 answers that count as right, such as other spellings or a word in the other language. "seconds" and "strict" as for "quiz".
 - "scale": people choose a number. "points": 2 to 10 (5 suits most questions). Optional "low" and "high": what the lowest and highest number mean, up to 40 characters each. Optional "liveResults" as for "poll".
 - "wordcloud": everyone sends a word or two, shown as a cloud. Only "question".

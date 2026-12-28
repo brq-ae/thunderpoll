@@ -2,6 +2,11 @@
 
 Every release is listed here, newest first.
 
+## v0.16.1 "Poker Face", 2026-12-28
+
+- The instructions for AI now ask for fair quiz answers: all about the same length and style, every wrong answer believable, and the right one in a different place each time. AI tends to make the right answer the longest, and people noticed.
+- The example in those instructions no longer has the longest answer as the right one.
+
 ## v0.16.0 "Second Chance", 2026-12-24
 
 - Undo and Redo for preparing questions: deleting, adding, moving, editing and setting timers. Each press takes back one step, the last one first, so after deleting five questions you can bring back only the last one.

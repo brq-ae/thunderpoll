@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"thunderpoll/internal/store"
 )
@@ -134,5 +135,33 @@ func TestCreatingCopyingAndAddingFromAI(t *testing.T) {
 	other := newBrowser(srv.URL)
 	if code, _, _ := other.read("GET", path, "", ""); code == 200 {
 		t.Errorf("someone else copied the event")
+	}
+}
+
+// The example teaches the AI: its right answers must not give themselves away.
+func TestTheExampleQuizIsFair(t *testing.T) {
+	for _, q := range aiExample.Questions {
+		if q.Type != "quiz" {
+			continue
+		}
+		var right string
+		if err := json.Unmarshal(q.Correct, &right); err != nil {
+			t.Fatal(err)
+		}
+		if q.Answers[0] == right {
+			t.Errorf("%q: the right answer is first", q.Question)
+		}
+		for _, a := range q.Answers {
+			if a != right && utf8.RuneCountInString(a) >= utf8.RuneCountInString(right) {
+				right = "" // another answer is as long or longer
+				break
+			}
+		}
+		if right != "" {
+			t.Errorf("%q: the right answer is the longest", q.Question)
+		}
+	}
+	if text := instructions(nil); !strings.Contains(text, "about the same length") {
+		t.Error("the instructions no longer ask for answers of the same length")
 	}
 }
